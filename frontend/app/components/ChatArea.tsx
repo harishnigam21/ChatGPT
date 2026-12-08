@@ -1,124 +1,140 @@
 "use client";
 import { ArrowUp, ChevronDown, Mic, Plus } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useAppDispatch, useAppSelector } from "../redux/store";
+import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
 import toast from "react-hot-toast";
 import { Data } from "@/types/data";
 import {
-  addMessage,
+  addTurn,
   addRecentChat,
   Chat,
   Message,
-  removeDummies,
+  setPendingTurn,
   setSelectChat,
 } from "../redux/slices/Chat";
 import { loginSwitch } from "../redux/slices/Popup";
-import { useRouter } from "next/navigation";
-import { setMessageLoading } from "../redux/slices/LoadingStates";
+import { usePathname, useRouter } from "next/navigation";
+import Loader from "./Loader";
+
+type SendAttempt = {
+  requestId: string;
+  chatId: string | null;
+  prompt: string;
+  origin: string;
+  userId: string;
+};
+
+function routeChatId(pathname: string) {
+  return pathname.slice(1).replace(/^c(?:=|%3D)/i, "").toLowerCase();
+}
 
 function ChatArea({ children }: { children: React.ReactNode }) {
-  const [input, setInput] = useState<string>("");
-  const [sendDisable, setSendDisable] = useState<boolean>(true);
-  const [switchTextArea, setSwitchTextArea] = useState<boolean>(false);
-  const loginStatus = useAppSelector((store) => store.user.loginStatus);
+  const [input, setInput] = useState("");
+  const [failed, setFailed] = useState<SendAttempt | null>(null);
+  const [switchTextArea, setSwitchTextArea] = useState(false);
+  const { loginStatus, userInfo } = useAppSelector((store) => store.user);
+  const pending = useAppSelector((store) => store.chat.pendingTurn);
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const router = useRouter();
-  const { selectedChat } = useAppSelector((store) => store.chat);
+  const pathname = usePathname();
   const { sendRequest } = useApi();
   const [retryingSession, retrySession] = useTransition();
   const signedOut = loginStatus === "unauthenticated" || loginStatus === "expired";
+  const retryable = failed?.userId === userInfo?._id && failed !== null &&
+    (failed.origin === pathname || routeChatId(pathname) === failed.chatId);
+  const sendDisable = !input.trim() || pending !== null;
 
-  const handleSendMessage = async () => {
-    if (loginStatus !== "authenticated") {
+  async function handleSendMessage(retry?: SendAttempt) {
+    if (loginStatus !== "authenticated" || !userInfo) {
       if (signedOut) dispatch(loginSwitch(true));
       return;
     }
-    dispatch(setMessageLoading(true));
-    const inputBackup = input;
-    setInput("");
-    setSwitchTextArea(false);
-    try {
-      if (!input || input.length <= 1) {
-        toast.error("Invalid input value !");
-        return;
-      }
-      let chatId = selectedChat?._id || null;
-      if (!selectedChat) {
-        await sendRequest("api/chat/new", "POST", { message: input })
-          .then((result) => {
-            const data = result.data as Data<Chat> | undefined;
-            if (result && result.success) {
-              if (data?.data) {
-                const newChat = data.data;
-                chatId = newChat._id;
-                dispatch(setSelectChat(newChat));
-                dispatch(
-                  addRecentChat({
-                    _id: newChat._id,
-                    title: newChat.title,
-                    pinned: newChat.pinned,
-                    createdAt: newChat.createdAt,
-                  }),
-                );
-                router.push(`/${newChat._id}`);
-              } else {
-                throw new Error(data?.message || "No data return");
-              }
-            } else {
-              throw new Error(data?.message || "Failed to create new Chat");
-            }
-          })
-          .catch((error) => {
-            console.error(error);
-            toast.error(`${error.message}`);
-          });
-      }
-      dispatch(
-        addMessage([
-          {
-            _id: "dummy",
-            role: "human",
-            chatId: "dummy",
-            content: input,
-            images: [],
-          },
-        ]),
-      );
-      await sendRequest("api/agent/chat", "POST", {
-        chatId,
-        prompt: input,
-      })
-        .then((result) => {
-          const data = result.data as Data<Message[]> | undefined;
-          if (result && result.success) {
-            if (data && data.data) {
-              dispatch(addMessage(data.data));
-              setInput("");
-            }
-          } else {
-            throw new Error("Failed to chat with agent");
-          }
-        })
-        .catch((error) => {
-          console.log(error);
-        });
-    } catch (error) {
-      console.error(error);
-      setInput(inputBackup);
-    } finally {
-      dispatch(removeDummies());
-      dispatch(setMessageLoading(false));
-    }
-  };
+    if (store.getState().chat.pendingTurn) return;
 
-  useEffect(() => {
-    if (input.trim().length > 0) {
-      setSendDisable(false);
-    } else {
-      setSendDisable(true);
+    const prompt = retry?.prompt ?? input.trim();
+    if (!prompt || prompt.length > 32_000) {
+      toast.error("Enter a message of up to 32,000 characters.");
+      return;
     }
-  }, [input]);
+
+    const attempt: SendAttempt = retry ? { ...retry } : {
+      requestId: crypto.randomUUID(),
+      chatId: routeChatId(pathname) || null,
+      prompt,
+      origin: pathname,
+      userId: userInfo._id,
+    };
+    const isCurrent = () =>
+      store.getState().user.userInfo?._id === attempt.userId &&
+      store.getState().chat.pendingTurn?.requestId === attempt.requestId;
+    const belongsToCurrentView = () => {
+      const path = window.location.pathname;
+      return path === attempt.origin || routeChatId(path) === attempt.chatId;
+    };
+    const setPending = () => dispatch(setPendingTurn({
+      chatId: attempt.chatId ?? "",
+      requestId: attempt.requestId,
+      prompt,
+    }));
+
+    setPending();
+    setFailed(null);
+    setInput((draft) => draft.trim() === prompt ? "" : draft);
+    setSwitchTextArea(false);
+
+    try {
+      if (!attempt.chatId) {
+        const result = await sendRequest("api/chat/new", "POST", {
+          message: prompt,
+          requestId: attempt.requestId,
+        });
+        const newChat = (result.data as Data<Chat> | null)?.data;
+        if (!result.success || !newChat) {
+          throw new Error(result.error || "Could not create the chat.");
+        }
+        if (!isCurrent()) return;
+
+        attempt.chatId = newChat._id;
+        dispatch(addRecentChat({
+          _id: newChat._id,
+          title: newChat.title,
+          pinned: newChat.pinned,
+          createdAt: newChat.createdAt,
+        }));
+        setPending();
+      }
+      if (attempt.origin === "/" && window.location.pathname === "/") {
+        router.push(`/${attempt.chatId}`);
+      }
+
+      const result = await sendRequest("api/agent/chat", "POST", {
+        chatId: attempt.chatId,
+        requestId: attempt.requestId,
+        prompt,
+      });
+      const messages = (result.data as Data<Message[]> | null)?.data;
+      if (!result.success || !messages?.length) {
+        throw new Error(result.error || "Could not send the message.");
+      }
+      if (isCurrent()) dispatch(addTurn({ chatId: attempt.chatId, messages }));
+    } catch (error) {
+      const currentUser = store.getState().user.userInfo;
+      if (currentUser && currentUser._id !== attempt.userId) return;
+      setFailed({ ...attempt });
+      if (belongsToCurrentView()) {
+        setInput((draft) => draft || prompt);
+        toast.error(error instanceof Error ? error.message : "Could not send the message.");
+      }
+    } finally {
+      if (isCurrent()) dispatch(setPendingTurn(null));
+    }
+  }
+
+  const sendDraft = () => void handleSendMessage(
+    retryable && input.trim() === failed.prompt ? failed : undefined,
+  );
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-x-hidden pr-1">
@@ -169,6 +185,19 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       <article className="flex flex-col items-center justify-center w-full h-full pb-5 gap-4">
         {children}
 
+        {pending && pathname === "/" && (
+          <div role="status" aria-label="Preparing your message"><Loader size={4} /></div>
+        )}
+        {retryable && (
+          <button
+            type="button"
+            onClick={() => void handleSendMessage(failed)}
+            disabled={pending !== null}
+            className="rounded-lg border border-border px-3 py-1 text-sm disabled:opacity-50"
+          >
+            Retry message
+          </button>
+        )}
         {/* input area */}
         <div className="px-4 w-full flex flex-col justify-center items-center">
           <div className="flex flex-col flex-nowrap bg-bgsec border border-borderhl/60 items-center min-w-50 max-w-160 w-full rounded-3xl p-1.5">
@@ -178,7 +207,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                   input={input}
                   setInput={setInput}
                   setSwitchTextArea={setSwitchTextArea}
-                  handleSendMessage={handleSendMessage}
+                  handleSendMessage={sendDraft}
                 />
               </div>
             )}
@@ -191,7 +220,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                   input={input}
                   setInput={setInput}
                   setSwitchTextArea={setSwitchTextArea}
-                  handleSendMessage={handleSendMessage}
+                  handleSendMessage={sendDraft}
                 />
               )}
               <div className="flex flex-nowrap self-end">
@@ -201,7 +230,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                 <button
                   disabled={sendDisable || loginStatus === "unavailable" || loginStatus === "loading"}
                   className={`p-2 cursor-pointer ${sendDisable ? "bg-borderhl text-black" : "bg-pri text-white"} rounded-full`}
-                  onClick={handleSendMessage}
+                  onClick={sendDraft}
                 >
                   <ArrowUp size={20} strokeWidth={3} />
                 </button>

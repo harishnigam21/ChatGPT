@@ -7,14 +7,17 @@ const historyKey = (userId: string, chatId: string) => `chat-history:${userId}:$
 export async function getMemory(
   userId: string,
   chatId: string,
+  version: number,
   loadHistory: () => Promise<HistoryMessage[]>,
 ) {
   const key = historyKey(userId, chatId);
   try {
     const cached = await redisConnect.get(key);
     if (cached) {
-      const history: unknown = JSON.parse(cached);
-      if (Array.isArray(history)) return history as HistoryMessage[];
+      const value = JSON.parse(cached);
+      if (value?.version === version && Array.isArray(value.history)) {
+        return value.history as HistoryMessage[];
+      }
     }
   } catch {
     console.warn("Chat history cache read failed");
@@ -22,17 +25,9 @@ export async function getMemory(
 
   const history = (await loadHistory()).slice(-20);
   try {
-    await redisConnect.set(key, JSON.stringify(history), "EX", 24 * 60 * 60);
+    await redisConnect.set(key, JSON.stringify({ version, history }), "EX", 24 * 60 * 60);
   } catch {
     console.warn("Chat history cache write failed");
   }
   return history;
-}
-
-export async function clearMemory(userId: string, chatId: string) {
-  try {
-    await redisConnect.del(historyKey(userId, chatId));
-  } catch {
-    console.warn("Chat history cache invalidation failed");
-  }
 }

@@ -5,6 +5,8 @@ export interface IChat extends Document {
   pinned: boolean;
   createdAt: Date;
   updatedAt: Date;
+  historyVersion?: number;
+  creationRequestId?: string;
 }
 const ChatSchema = new mongoose.Schema<IChat>(
   {
@@ -22,6 +24,8 @@ const ChatSchema = new mongoose.Schema<IChat>(
       type: Boolean,
       default: false,
     },
+    historyVersion: Number,
+    creationRequestId: String,
   },
   { timestamps: true },
 );

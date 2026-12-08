@@ -3,7 +3,7 @@ import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 export interface Message {
   _id: string;
   chatId: string;
-  role: "ai" | "human";
+  role: "ai" | "user";
   content: string;
   images: string[];
 }
@@ -24,11 +24,15 @@ interface ChatState {
   selectedChat: Chat | null;
   recentChatsList: RecentChat[];
   pinChatsList: RecentChat[];
+  pendingTurn: { chatId: string; requestId: string; prompt: string } | null;
+  recentMessagesByChat: Record<string, Message[]>;
 }
 const initialState: ChatState = {
   selectedChat: null,
   recentChatsList: [],
   pinChatsList: [],
+  pendingTurn: null,
+  recentMessagesByChat: {},
 };
 
 const chatSlice = createSlice({
@@ -39,13 +43,25 @@ const chatSlice = createSlice({
       state.selectedChat = null;
     },
     setSelectChat: (state, action: PayloadAction<Chat>) => {
-      state.selectedChat = action.payload;
+      const chat = action.payload;
+      const serverIds = new Set(chat.messages.map(({ _id }) => _id));
+      const newerMessages = state.recentMessagesByChat[chat._id]?.filter(({ _id }) => !serverIds.has(_id));
+      if (newerMessages?.length) {
+        state.selectedChat = { ...chat, messages: [...chat.messages, ...newerMessages] };
+        state.recentMessagesByChat[chat._id] = newerMessages;
+      } else {
+        state.selectedChat = chat;
+        delete state.recentMessagesByChat[chat._id];
+      }
     },
     setRecentChat: (state, action: PayloadAction<RecentChat[]>) => {
       state.recentChatsList = action.payload;
     },
     addRecentChat: (state, action: PayloadAction<RecentChat>) => {
-      state.recentChatsList.unshift(action.payload);
+      if (!state.recentChatsList.some(({ _id }) => _id === action.payload._id) &&
+          !state.pinChatsList.some(({ _id }) => _id === action.payload._id)) {
+        state.recentChatsList.unshift(action.payload);
+      }
     },
     setPinChat: (state, action: PayloadAction<RecentChat[]>) => {
       state.pinChatsList = action.payload;
@@ -88,23 +104,24 @@ const chatSlice = createSlice({
         ...state.recentChatsList.slice(index),
       ];
     },
-    addMessage: (state, action: PayloadAction<Message[]>) => {
-      const response = action.payload;
-      if (state.selectedChat) {
-        response.forEach((item) => {
-          state.selectedChat?.messages.push(item);
-        });
-      }
+    setPendingTurn: (state, action: PayloadAction<ChatState["pendingTurn"]>) => {
+      state.pendingTurn = action.payload;
     },
-    removeDummies: (state) => {
-      if (state.selectedChat) {
-        state.selectedChat.messages = state.selectedChat.messages.filter(
-          (msg) => msg._id !== "dummy",
-        );
+    addTurn: (state, action: PayloadAction<{ chatId: string; messages: Message[] }>) => {
+      const { chatId, messages } = action.payload;
+      const relevant = messages.filter((message) => message.chatId === chatId);
+      const saved = state.recentMessagesByChat[chatId] ?? [];
+      state.recentMessagesByChat[chatId] = [...saved, ...relevant.filter((message) =>
+        !saved.some(({ _id }) => _id === message._id),
+      )];
+      if (state.selectedChat?._id === chatId) {
+        const current = state.selectedChat.messages;
+        current.push(...relevant.filter((message) => !current.some(({ _id }) => _id === message._id)));
       }
     },
     deleteChat: (state, action: PayloadAction<string>) => {
       const id = action.payload;
+      delete state.recentMessagesByChat[id];
       if (state.selectedChat?._id == id) {
         state.selectedChat = null;
       }
@@ -125,8 +142,8 @@ export const {
   setSelectChat,
   setRecentChat,
   addRecentChat,
-  addMessage,
-  removeDummies,
+  setPendingTurn,
+  addTurn,
   setPinChat,
   addPinChat,
   setUnpinChat,

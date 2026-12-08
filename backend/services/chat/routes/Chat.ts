@@ -10,7 +10,7 @@ import {
   recentChatList,
   unpinChat,
 } from "../controllers/Chat";
-import { saveMessage } from "../controllers/Messages";
+import { getTurn, saveTurn } from "../controllers/Messages";
 const router = express.Router();
 router.route("/new").post(jwtVerifier, newChat);
 router.route("/pin/:id").get(jwtVerifier, pinChat);
@@ -19,5 +19,6 @@ router.route("/recent").get(jwtVerifier, recentChatList);
 router.route("/:id").get(jwtVerifier, getChat);
 router.route("/:id").delete(jwtVerifier, deleteChat);
 router.route("/title/:id").get(jwtVerifier, getTitle);
-router.route("/message").post(requireAgent, jwtVerifier, saveMessage);
+router.get("/turn/:id/:requestId", jwtVerifier, getTurn);
+router.post("/turn", requireAgent, jwtVerifier, saveTurn);
 export default router;

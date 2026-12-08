@@ -4,6 +4,7 @@ export interface IMessage {
   role: "ai" | "user";
   content: string;
   images: string[];
+  requestId?: string;
 }
 const messageSchema = new mongoose.Schema<IMessage>(
   {
@@ -26,7 +27,11 @@ const messageSchema = new mongoose.Schema<IMessage>(
       type: [String],
       default: null,
     },
+    requestId: String,
   },
   { timestamps: true },
 );
+messageSchema.index({ chatId: 1, requestId: 1 }, {
+  partialFilterExpression: { requestId: { $exists: true } },
+});
 export default mongoose.model<IMessage>("message", messageSchema);

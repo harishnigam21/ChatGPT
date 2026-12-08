@@ -1,40 +1,77 @@
-import { Response } from "express";
-import { isObjectIdOrHexString } from "mongoose";
-import { AuthRequest } from "../types/AuthRequest";
+import type { Response } from "express";
+import mongoose, { isObjectIdOrHexString } from "mongoose";
+import type { AuthRequest } from "../types/AuthRequest";
 import Message from "../models/Message";
 import Chat from "../models/Chat";
 import { getServerError } from "../utils/serverError";
 
-export const saveMessage = async (req: AuthRequest, res: Response) => {
-  const { chatId, role, content, images } = req.body ?? {};
+const validRequestId = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+
+const messageFields = "_id chatId role content images";
+
+export async function getTurn(req: AuthRequest, res: Response) {
+  const { id, requestId } = req.params;
+  const userId = req.user?._id;
+  if (!userId) return res.status(401).json({ message: "Authentication required" });
+  if (typeof id !== "string" || !isObjectIdOrHexString(id) || !validRequestId(requestId)) {
+    return res.status(400).json({ message: "Invalid chat or request ID" });
+  }
+
+  try {
+    if (!(await Chat.exists({ _id: id, userId }))) {
+      return res.status(404).json({ message: "Chat not found" });
+    }
+    const messages = await Message.find({ chatId: id, requestId })
+      .select(messageFields).sort({ _id: 1 }).lean();
+    return res.json({ data: messages.length ? messages : null });
+  } catch (error) {
+    return getServerError(res, error, "getTurn");
+  }
+}
+
+export async function saveTurn(req: AuthRequest, res: Response) {
+  const { chatId, requestId, prompt, response, images } = req.body ?? {};
   if (
-    typeof chatId !== "string" ||
-    !isObjectIdOrHexString(chatId) ||
-    (role !== "user" && role !== "ai") ||
-    typeof content !== "string" ||
-    !content.trim() ||
+    typeof chatId !== "string" || !isObjectIdOrHexString(chatId) ||
+    !validRequestId(requestId) ||
+    typeof prompt !== "string" || !prompt.trim() || prompt.length > 32_000 ||
+    typeof response !== "string" || !response.trim() ||
     (images != null && (!Array.isArray(images) || images.some((image) => typeof image !== "string")))
   ) {
-    return res.status(400).json({ message: "Invalid message payload" });
+    return res.status(400).json({ message: "Invalid chat turn" });
   }
+
   const userId = req.user?._id;
   if (!userId) return res.status(401).json({ message: "Authentication required" });
 
   try {
-    if (!(await Chat.exists({ _id: chatId, userId }))) {
-      return res.status(404).json({ message: "Chat not found" });
-    }
-    const message = await Message.create({ chatId, role, content, images });
-    return res.status(201).json({
-      data: {
-        _id: message._id,
-        chatId: message.chatId,
-        role: message.role,
-        content: message.content,
-        images: message.images,
-      },
+    const result = await mongoose.connection.transaction(async (session) => {
+      const owned = await Chat.exists({ _id: chatId, userId }).session(session);
+      if (!owned) return { status: 404, message: "Chat not found" };
+
+      const existing = await Message.find({ chatId, requestId })
+        .select(messageFields).sort({ _id: 1 }).session(session).lean();
+      if (existing.length) {
+        return existing[0].content === prompt
+          ? { status: 200, data: existing }
+          : { status: 409, message: "This request ID already belongs to another prompt" };
+      }
+
+      // Lock the chat document so competing writes and deletion cannot race this turn.
+      await Chat.updateOne({ _id: chatId, userId }, { $inc: { historyVersion: 1 } }, { session });
+      const saved = await Message.insertMany([
+        { chatId, requestId, role: "user", content: prompt },
+        { chatId, requestId, role: "ai", content: response, images },
+      ], { session });
+      return {
+        status: 201,
+        data: saved.map(({ _id, chatId, role, content, images }) => ({ _id, chatId, role, content, images })),
+      };
     });
+    if (result.data) return res.status(result.status).json({ data: result.data });
+    return res.status(result.status).json({ message: result.message });
   } catch (error) {
-    getServerError(res, error, "saveMessage");
+    return getServerError(res, error, "saveTurn");
   }
-};
+}

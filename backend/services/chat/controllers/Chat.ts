@@ -4,14 +4,34 @@ import { getServerError } from "../utils/serverError";
 import Chat from "../models/Chat";
 import Message from "../models/Message";
 import mongoose from "mongoose";
+import { createHash } from "node:crypto";
+import redisConnect from "../config/connect";
 
 export const newChat = async (req: AuthRequest, res: Response) => {
-  const { message } = req.body;
+  const { message, requestId } = req.body ?? {};
+  const userId = req.user?._id;
+  if (!userId) return res.status(401).json({ message: "Authentication required" });
+  if (
+    typeof message !== "string" || !message.trim() ||
+    (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)))
+  ) {
+    return res.status(400).json({ message: "Invalid chat creation request" });
+  }
   try {
-    const chat = await Chat.create({
-      title: message.trim().slice(0, 100) || "New Chat",
-      userId: req.user?._id,
-    });
+    const title = message.trim().slice(0, 100);
+    const now = new Date();
+    const chat = requestId
+      ? await Chat.findOneAndUpdate(
+          {
+            _id: createHash("sha256").update(`${userId}:${requestId}`).digest("hex").slice(0, 24),
+          },
+          { $setOnInsert: { title, userId, creationRequestId: requestId, pinned: false, createdAt: now, updatedAt: now } },
+          { upsert: true, returnDocument: "after", timestamps: false },
+        )
+      : await Chat.create({ title, userId });
+    if (requestId && (chat.userId.toString() !== userId || chat.creationRequestId !== requestId)) {
+      return res.status(409).json({ message: "Chat creation request conflicts with an existing chat" });
+    }
     return res.status(201).json({
       data: {
         _id: chat._id,
@@ -116,7 +136,7 @@ export const getChat = async (req: AuthRequest, res: Response) => {
     }
     const messages = await Message.find({ chatId: chatExist._id })
       .select("chatId role content images")
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: 1, _id: 1 })
       .lean();
     return res.status(200).json({
       data: {
@@ -147,12 +167,12 @@ export const getTitle = async (req: AuthRequest, res: Response) => {
     }
     return res.status(200).json({
       title: chatExist.title,
+      historyVersion: chatExist.historyVersion ?? 0,
     });
   } catch (error) {
     getServerError(res, error, "getChat");
   }
 };
-// TODO: Currently I don't think to delete this chat from redis also because redis will vanish automatically in a day
 export const deleteChat = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   const session = await mongoose.startSession();
@@ -169,6 +189,11 @@ export const deleteChat = async (req: AuthRequest, res: Response) => {
     await Chat.deleteOne({ _id: chatExist._id }).session(session);
     await Message.deleteMany({ chatId: chatExist._id }).session(session);
     await session.commitTransaction();
+    try {
+      await redisConnect.del(`chat-history:${req.user?._id}:${chatExist._id}`);
+    } catch {
+      console.warn("Deleted chat history cache could not be removed");
+    }
     return res.status(200).json({ id: chatExist._id });
   } catch (error) {
     await session.abortTransaction();
