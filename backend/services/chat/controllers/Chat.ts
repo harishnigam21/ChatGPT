@@ -102,13 +102,17 @@ export const unpinChat = async (req: AuthRequest, res: Response) => {
 
 export const getChat = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
+  if (typeof id !== "string" || !mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ message: "Invalid chat ID" });
+  }
+  if (!req.user?._id) return res.status(401).json({ message: "Authentication required" });
   try {
     const chatExist = await Chat.findOne({
       _id: id as string,
       userId: req.user?._id,
     });
     if (!chatExist) {
-      return res.status(400).json({ message: "No such chat exist" });
+      return res.status(404).json({ message: "Chat not found" });
     }
     const messages = await Message.find({ chatId: chatExist._id })
       .select("chatId role content images")
@@ -129,13 +133,17 @@ export const getChat = async (req: AuthRequest, res: Response) => {
 
 export const getTitle = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
+  if (typeof id !== "string" || !mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ message: "Invalid chat ID" });
+  }
+  if (!req.user?._id) return res.status(401).json({ message: "Authentication required" });
   try {
     const chatExist = await Chat.findOne({
       _id: id as string,
       userId: req.user?._id,
     });
     if (!chatExist) {
-      return res.status(400).json({ message: "No such chat exist" });
+      return res.status(404).json({ message: "Chat not found" });
     }
     return res.status(200).json({
       title: chatExist.title,

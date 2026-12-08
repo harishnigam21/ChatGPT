@@ -13,6 +13,7 @@ const PORT = process.env.PORT || 5008;
 app.use(express.json());
 app.use(cookieParser());
 app.use("/api", (req, res, next) => {
+  delete req.headers["x-agent-write-secret"];
   const origin = req.get("Origin");
   if (origin && !whitelist.includes(origin)) {
     res.status(403).json({ message: "Origin is not allowed" });

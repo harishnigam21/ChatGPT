@@ -4,7 +4,6 @@ import {
   SystemMessage,
 } from "@langchain/core/messages";
 import { getModel } from "../config/llmModels";
-import { getMemory } from "../config/memory";
 import { AgentState } from "../graph/state";
 
 export const chatAgent = async (
@@ -12,8 +11,6 @@ export const chatAgent = async (
 ): Promise<Partial<AgentState>> => {
   const model = await getModel("chat");
 
-  const history = await getMemory(state.chatId, state.actk);
-  console.log(history);
 
   const systemPrompt = `
 You are AI Bot, an intelligent AI assistant.
@@ -46,7 +43,7 @@ ${JSON.stringify(images, null, 2)}
   ];
 
   // Previous conversation
-  history.forEach((msg: { role: "ai" | "user"; content: string }) => {
+  state.history.forEach((msg) => {
     if (msg.role === "user") {
       messages.push(new HumanMessage(msg.content));
     } else if (msg.role === "ai") {
@@ -66,7 +63,6 @@ Answer the user's question using the information above.
 `),
   );
 
-  console.log("Messages going to model:", messages);
 
   const response = await (model as any).invoke(messages);
 

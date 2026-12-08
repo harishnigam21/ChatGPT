@@ -1,54 +1,38 @@
-import axios from "axios";
 import redisConnect from "./connect";
-export const getMemory = async (id: string, actk: string) => {
-  const messages = await redisConnect.get(`chat-${id}`);
-  if (messages) {
-    return JSON.parse(messages);
-  } else {
-    try {
-      const { data } = await axios.get(
-        `${process.env.CHAT_SERVER}/api/chat/${id}`,
-        {
-          withCredentials: true,
-          headers: {
-            Authorization: `Bearer ${actk}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-      const realData = data.data;
-      if (realData) {
-        await redisConnect.set(
-          `chat-${id}`,
-          JSON.stringify(realData.messages),
-          "EX",
-          24 * 60 * 60,
-        );
-        return realData.messages;
-      } else {
-        throw new Error("Failed to get Chat messages from memory.ts");
-      }
-    } catch (error) {
-      console.log(error);
-      return null;
+
+export type HistoryMessage = { role: "ai" | "user"; content: string };
+
+const historyKey = (userId: string, chatId: string) => `chat-history:${userId}:${chatId}`;
+
+export async function getMemory(
+  userId: string,
+  chatId: string,
+  loadHistory: () => Promise<HistoryMessage[]>,
+) {
+  const key = historyKey(userId, chatId);
+  try {
+    const cached = await redisConnect.get(key);
+    if (cached) {
+      const history: unknown = JSON.parse(cached);
+      if (Array.isArray(history)) return history as HistoryMessage[];
     }
+  } catch {
+    console.warn("Chat history cache read failed");
   }
-};
-export const addMessage = async (
-  id: string,
-  role: "ai" | "user",
-  content: string,
-) => {
-  const messages = await redisConnect.get(`chat-${id}`);
-  const updateMessage = messages ? JSON.parse(messages) : [];
-  updateMessage.push({ chatId: id, role, content });
-  if (updateMessage.length > 20) {
-    updateMessage.shift();
+
+  const history = (await loadHistory()).slice(-20);
+  try {
+    await redisConnect.set(key, JSON.stringify(history), "EX", 24 * 60 * 60);
+  } catch {
+    console.warn("Chat history cache write failed");
   }
-  await redisConnect.set(
-    `chat-${id}`,
-    JSON.stringify(updateMessage),
-    "EX",
-    24 * 60 * 60,
-  );
-};
+  return history;
+}
+
+export async function clearMemory(userId: string, chatId: string) {
+  try {
+    await redisConnect.del(historyKey(userId, chatId));
+  } catch {
+    console.warn("Chat history cache invalidation failed");
+  }
+}
