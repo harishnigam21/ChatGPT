@@ -1,7 +1,7 @@
 "use client";
 
 import { Provider } from "react-redux";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { makeStore, type AppStore } from "./store";
 import { setLoginStatus, setUser, type LoginStatus, type User } from "./slices/User";
 import { loginSwitch } from "./slices/Popup";
@@ -38,13 +38,12 @@ export function ReduxProvider({
   children: ReactNode;
   snapshot: SessionSnapshot;
 }) {
-  const storeRef = useRef<AppStore | null>(null);
   const appliedSnapshot = useRef(snapshot);
-  if (!storeRef.current) {
-    storeRef.current = makeStore();
-    applySnapshot(storeRef.current, snapshot);
-  }
-  const store = storeRef.current;
+  const [store] = useState(() => {
+    const instance = makeStore();
+    applySnapshot(instance, snapshot);
+    return instance;
+  });
 
   useEffect(() => {
     if (appliedSnapshot.current !== snapshot) {

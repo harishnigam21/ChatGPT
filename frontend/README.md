@@ -34,7 +34,12 @@ out of tracked files, frontend environment variables, and container build contex
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The build uses the Geist font files bundled with the pinned Next.js package, so
+it can compile without contacting a font CDN.
+
+Run `node scripts/smoke.mjs` with the frontend and gateway running to check the
+guest page, session expiry, and API response formats. Set `SMOKE_FRONTEND_URL`
+and `SMOKE_GATEWAY_URL` when testing different local ports.
 
 ## Learn More
 

@@ -12,16 +12,17 @@ export default function Loader({
   const rotations = [0, 45, 90, 135];
 
   return (
-    <div
+    <span
+      aria-hidden="true"
       style={{
         width: `${size * 4}px`,
         height: `${size * 4}px`,
         animationDuration: `${speed}s`,
       }}
-      className="relative flex items-center justify-center animate-spin"
+      className="relative flex items-center justify-center motion-safe:animate-spin"
     >
       {rotations.map((rotation) => (
-        <hr
+        <span
           key={rotation}
           style={{
             borderTopWidth: `${density}px`,
@@ -31,6 +32,6 @@ export default function Loader({
           className="absolute w-full"
         />
       ))}
-    </div>
+    </span>
   );
 }

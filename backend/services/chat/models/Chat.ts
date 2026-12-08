@@ -29,4 +29,5 @@ const ChatSchema = new mongoose.Schema<IChat>(
   },
   { timestamps: true },
 );
+ChatSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 export default mongoose.model<IChat>("chat", ChatSchema);

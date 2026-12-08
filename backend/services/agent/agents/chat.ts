@@ -1,3 +1,4 @@
+import type { RunnableConfig } from "@langchain/core/runnables";
 import {
   AIMessage,
   HumanMessage,
@@ -8,6 +9,7 @@ import { AgentState } from "../graph/state";
 
 export const chatAgent = async (
   state: AgentState,
+  config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
   const model = await getModel("chat");
 
@@ -64,7 +66,7 @@ Answer the user's question using the information above.
   );
 
 
-  const response = await (model as any).invoke(messages);
+  const response = await (model as any).invoke(messages, config);
 
   return {
     ...state,

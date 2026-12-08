@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUp, ChevronDown, Mic, Plus } from "lucide-react";
+import { ArrowUp, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
@@ -7,11 +7,11 @@ import toast from "react-hot-toast";
 import { Data } from "@/types/data";
 import {
   addTurn,
+  addReplyDelta,
   addRecentChat,
   Chat,
   Message,
   setPendingTurn,
-  setSelectChat,
 } from "../redux/slices/Chat";
 import { loginSwitch } from "../redux/slices/Popup";
 import { usePathname, useRouter } from "next/navigation";
@@ -32,6 +32,7 @@ function routeChatId(pathname: string) {
 function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
   const [failed, setFailed] = useState<SendAttempt | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
   const [switchTextArea, setSwitchTextArea] = useState(false);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
   const pending = useAppSelector((store) => store.chat.pendingTurn);
@@ -80,6 +81,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     }));
 
     setPending();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setFailed(null);
     setInput((draft) => draft.trim() === prompt ? "" : draft);
     setSwitchTextArea(false);
@@ -89,7 +92,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         const result = await sendRequest("api/chat/new", "POST", {
           message: prompt,
           requestId: attempt.requestId,
-        });
+        }, undefined, true, true, AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
         const newChat = (result.data as Data<Chat> | null)?.data;
         if (!result.success || !newChat) {
           throw new Error(result.error || "Could not create the chat.");
@@ -113,7 +116,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         chatId: attempt.chatId,
         requestId: attempt.requestId,
         prompt,
-      });
+      }, { Accept: "application/x-ndjson" }, true, true,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(95_000)]),
+      (delta) => dispatch(addReplyDelta({ requestId: attempt.requestId, delta })));
       const messages = (result.data as Data<Message[]> | null)?.data;
       if (!result.success || !messages?.length) {
         throw new Error(result.error || "Could not send the message.");
@@ -125,10 +130,11 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       setFailed({ ...attempt });
       if (belongsToCurrentView()) {
         setInput((draft) => draft || prompt);
-        toast.error(error instanceof Error ? error.message : "Could not send the message.");
+        if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "Could not send the message.");
       }
     } finally {
       if (isCurrent()) dispatch(setPendingTurn(null));
+      if (activeRequest.current === controller) activeRequest.current = null;
     }
   }
 
@@ -182,11 +188,15 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )
       )}
-      <article className="flex flex-col items-center justify-center w-full h-full pb-5 gap-4">
+      <article className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-4 pb-5">
         {children}
 
         {pending && pathname === "/" && (
           <div role="status" aria-label="Preparing your message"><Loader size={4} /></div>
+        )}
+        {pending && (!pending.chatId ? pathname === "/" : routeChatId(pathname) === pending.chatId) && (
+          <button type="button" onClick={() => activeRequest.current?.abort()}
+            className="rounded-lg border border-border px-3 py-1 text-sm">Stop</button>
         )}
         {retryable && (
           <button
@@ -212,9 +222,6 @@ function ChatArea({ children }: { children: React.ReactNode }) {
               </div>
             )}
             <div className="flex flex-nowrap justify-between items-center w-full">
-              <div className="rounded-full p-2 hover:bg-borderhl/30 cursor-pointer flex self-end">
-                <Plus strokeWidth={1.5} size={20} className="" />
-              </div>
               {!switchTextArea && (
                 <TextArea
                   input={input}
@@ -224,9 +231,6 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                 />
               )}
               <div className="flex flex-nowrap self-end">
-                <div className="p-2 cursor-pointer mr-2">
-                  <Mic strokeWidth={1.5} size={20} className="" />
-                </div>
                 <button
                   disabled={sendDisable || loginStatus === "unavailable" || loginStatus === "loading"}
                   className={`p-2 cursor-pointer ${sendDisable ? "bg-borderhl text-black" : "bg-pri text-white"} rounded-full`}
@@ -263,6 +267,8 @@ const TextArea = ({
       const length = textareaRef.current.value.length;
       textareaRef.current.setSelectionRange(length, length);
     }
+  // Restore the caret only when switching between composer layouts.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (textareaRef.current) {

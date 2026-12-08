@@ -7,7 +7,6 @@ import { FcGoogle } from "react-icons/fc";
 import { loginSwitch } from "../redux/slices/Popup";
 import { setLoginStatus, setUser } from "../redux/slices/User";
 import { useAppDispatch, useAppSelector } from "../redux/store";
-import { googleLoginError, LogInWithGoogle } from "../services/GoogleAuth";
 import Loader from "./Loader";
 
 export default function LoginPopup() {
@@ -35,6 +34,10 @@ export default function LoginPopup() {
     busy.current = true;
     setLoading(true);
     setError(null);
+    const { googleLoginError, LogInWithGoogle } = await import("../services/GoogleAuth").catch(() => ({
+      googleLoginError: () => "Couldn't load Google sign-in. Please try again.",
+      LogInWithGoogle: async () => { throw new Error("Google sign-in module unavailable"); },
+    }));
     try {
       const user = await LogInWithGoogle();
       dispatch(setUser(user));

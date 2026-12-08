@@ -4,16 +4,14 @@ import { serverFetch } from "@/utils/serverApi";
 import ChatArea from "../components/ChatArea";
 import LoginPopup from "../components/LoginPopup";
 import SideBar from "../components/SideBar";
+import SidebarHistory, { type HistoryPage } from "../components/SidebarHistory";
 import SessionSkeleton from "../components/SessionSkeleton";
 import { ReduxProvider, type SessionSnapshot } from "../redux/provider";
 import type { Data } from "@/types/data";
 import type { User } from "../redux/slices/User";
 
-async function loadSession(): Promise<SessionSnapshot> {
-  const cookieStore = await cookies();
-  const hasAccess = Boolean(cookieStore.get("actk")?.value);
-  const hasRefresh = Boolean(cookieStore.get("jwt")?.value);
-  if (!hasAccess && !hasRefresh) {
+async function loadSession(hasSession: boolean): Promise<SessionSnapshot> {
+  if (!hasSession) {
     return { status: "unauthenticated", user: null, history: null };
   }
 
@@ -25,25 +23,35 @@ async function loadSession(): Promise<SessionSnapshot> {
     return { status: expired ? "expired" : "unavailable", user: null, history: null };
   }
 
-  const history = await serverFetch<Data<NonNullable<SessionSnapshot["history"]>>>(
-    "api/chat/recent",
-    "GET",
-  );
-  if (history.status === 401) {
-    return { status: "expired", user: null, history: null };
-  }
-  return { status: "authenticated", user, history: history.data?.data ?? null };
+  return { status: "authenticated", user, history: null };
+}
+
+async function History({ result }: { result: Promise<{ data: Data<HistoryPage> | null }> }) {
+  return <SidebarHistory initial={(await result).data?.data ?? null} />;
 }
 
 async function SessionLayout({ children }: { children: React.ReactNode }) {
-  const snapshot = await loadSession();
+  const cookieStore = await cookies();
+  const hasSession = Boolean(cookieStore.get("actk")?.value || cookieStore.get("jwt")?.value);
+  const history = hasSession ? serverFetch<Data<HistoryPage>>("api/chat/recent", "GET") : null;
+  const snapshot = await loadSession(hasSession);
 
   return (
     <ReduxProvider snapshot={snapshot}>
       <article className="relative w-full h-screen overflow-hidden text-txpri">
         <section className="flex flex-nowrap w-full h-full">
-          <SideBar />
-          <ChatArea children={children} />
+          <SideBar>
+            {snapshot.status === "authenticated" && history && (
+              <Suspense fallback={
+                <div role="status" aria-label="Loading chat history" className="space-y-4 p-3 motion-safe:animate-pulse">
+                  {[0, 1, 2, 3].map((row) => <div key={row} className="h-3 w-4/5 rounded bg-white/10" />)}
+                </div>
+              }>
+                <History result={history} />
+              </Suspense>
+            )}
+          </SideBar>
+          <ChatArea>{children}</ChatArea>
         </section>
         <LoginPopup />
       </article>

@@ -1,8 +1,10 @@
+import type { RunnableConfig } from "@langchain/core/runnables";
 import { getModel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 
 export const codingAgent = async (
   state: AgentState,
+  config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
   const model = await getModel("coding");
   const systemPrompt =
@@ -16,8 +18,7 @@ export const codingAgent = async (
       role: "human",
       content: state.prompt,
     },
-  ]);
-  console.log("coding agent response", response);
+  ], config);
 
   return { ...state, aiResponse: response.content };
 };

@@ -6,6 +6,7 @@ import Message from "../models/Message";
 import mongoose from "mongoose";
 import { createHash } from "node:crypto";
 import redisConnect from "../config/connect";
+import { encodeCursor, parseCursor } from "../utils/cursor";
 
 export const newChat = async (req: AuthRequest, res: Response) => {
   const { message, requestId } = req.body ?? {};
@@ -47,18 +48,50 @@ export const newChat = async (req: AuthRequest, res: Response) => {
 };
 
 export const recentChatList = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?._id;
+  if (!userId) return res.status(401).json({ message: "Authentication required" });
+  const search = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+  const cursor = parseCursor(req.query.before);
+  if (req.query.before !== undefined && !cursor) {
+    return res.status(400).json({ message: "Invalid history cursor" });
+  }
+
   try {
-    const chat = await Chat.find({ userId: req.user?._id })
-      .select("title pinned createdAt")
-      .sort({ createdAt: -1 })
-      .lean();
-    const pinned = chat.filter((item) => item.pinned);
-    const recent = chat.filter((item) => !item.pinned);
-    return res
-      .status(200)
-      .json({ data: { pinned: pinned || [], recent: recent || [] } });
+    const query = Chat.find({
+      userId,
+      ...(cursor && { $or: cursor }),
+      ...(search && { title: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }),
+    });
+    const rows = await query.select("title pinned createdAt")
+      .sort({ createdAt: -1, _id: -1 }).limit(31).lean();
+    const page = rows.slice(0, 30);
+    return res.json({ data: {
+      recent: page.filter((item) => !item.pinned),
+      pinned: page.filter((item) => item.pinned),
+      nextCursor: rows.length > 30 ? encodeCursor(page[29]) : null,
+    } });
   } catch (error) {
-    getServerError(res, error, "recentChatList");
+    return getServerError(res, error, "recentChatList");
+  }
+};
+
+export const renameChat = async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  if (typeof id !== "string" || !mongoose.isObjectIdOrHexString(id) || !title || title.length > 100) {
+    return res.status(400).json({ message: "Provide a title of 1 to 100 characters" });
+  }
+  if (!req.user?._id) return res.status(401).json({ message: "Authentication required" });
+
+  try {
+    const chat = await Chat.findOneAndUpdate(
+      { _id: id, userId: req.user._id },
+      { $set: { title } },
+      { returnDocument: "after" },
+    ).select("title pinned createdAt");
+    return chat ? res.json({ data: chat }) : res.status(404).json({ message: "Chat not found" });
+  } catch (error) {
+    return getServerError(res, error, "renameChat");
   }
 };
 
@@ -134,16 +167,20 @@ export const getChat = async (req: AuthRequest, res: Response) => {
     if (!chatExist) {
       return res.status(404).json({ message: "Chat not found" });
     }
-    const messages = await Message.find({ chatId: chatExist._id })
-      .select("chatId role content images")
-      .sort({ createdAt: 1, _id: 1 })
+    const cursor = parseCursor(req.query.before);
+    if (req.query.before !== undefined && !cursor) return res.status(400).json({ message: "Invalid message cursor" });
+    const rows = await Message.find({ chatId: chatExist._id, ...(cursor && { $or: cursor }) })
+      .select("chatId role content images createdAt")
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(41)
       .lean();
     return res.status(200).json({
       data: {
         _id: chatExist._id,
         title: chatExist.title,
         pinned: chatExist.pinned,
-        messages,
+        messages: rows.slice(0, 40).reverse(),
+        nextCursor: rows.length > 40 ? encodeCursor(rows[39]) : null,
       },
     });
   } catch (error) {

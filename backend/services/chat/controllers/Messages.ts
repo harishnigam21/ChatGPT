@@ -19,12 +19,13 @@ export async function getTurn(req: AuthRequest, res: Response) {
   }
 
   try {
-    if (!(await Chat.exists({ _id: id, userId }))) {
+    const chat = await Chat.findOne({ _id: id, userId }).select("historyVersion").lean();
+    if (!chat) {
       return res.status(404).json({ message: "Chat not found" });
     }
     const messages = await Message.find({ chatId: id, requestId })
       .select(messageFields).sort({ _id: 1 }).lean();
-    return res.json({ data: messages.length ? messages : null });
+    return res.json({ data: messages.length ? messages : null, historyVersion: chat.historyVersion ?? 0 });
   } catch (error) {
     return getServerError(res, error, "getTurn");
   }

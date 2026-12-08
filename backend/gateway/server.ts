@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 
 import express, { type ErrorRequestHandler } from "express";
 import cors from "cors";
@@ -10,6 +11,33 @@ import { eProxy } from "./utils/eProxy";
 
 const app = express();
 const PORT = process.env.PORT || 5008;
+app.get("/health/ready", async (_req, res) => {
+  const services = [process.env.AUTH_SERVER, process.env.CHAT_SERVER, process.env.AGENT_SERVER];
+  const checks = await Promise.all(services.map(async (url) => {
+    try {
+      return Boolean(url && (await fetch(`${url}/health/ready`, {
+        signal: AbortSignal.timeout(1500),
+      })).ok);
+    } catch {
+      return false;
+    }
+  }));
+  const ready = checks.every(Boolean);
+  res.status(ready ? 200 : 503).json({ ready });
+});
+app.use("/api", (req, res, next) => {
+  const requestId = randomUUID();
+  const started = performance.now();
+  req.headers["x-request-id"] = requestId;
+  res.setHeader("X-Request-Id", requestId);
+  res.once("finish", () => {
+    console.info("API request", {
+      requestId, method: req.method, status: res.statusCode,
+      durationMs: Math.round(performance.now() - started),
+    });
+  });
+  next();
+});
 app.use(express.json());
 app.use(cookieParser());
 app.use("/api", (req, res, next) => {
@@ -64,6 +92,12 @@ const handleApiError: ErrorRequestHandler = (error, _req, res, next) => {
 };
 app.use(handleApiError);
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Gateway is running on port ${PORT}`);
 });
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    server.close();
+    setTimeout(() => server.closeAllConnections(), 10_000).unref();
+  });
+}

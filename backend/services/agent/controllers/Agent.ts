@@ -4,6 +4,15 @@ import { graph } from "../graph/graph";
 import { AuthRequest } from "../types/AuthRequest";
 import { getServerError } from "../utils/serverError";
 import { getMemory } from "../config/memory";
+import type { AgentState } from "../graph/state";
+
+function visibleText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.flatMap((part) =>
+    part && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+  ).join("");
+}
 
 export const Agent = async (req: AuthRequest, res: Response) => {
   const { chatId, requestId, prompt } = req.body ?? {};
@@ -30,16 +39,21 @@ export const Agent = async (req: AuthRequest, res: Response) => {
   }
 
   const id = chatId.toLowerCase();
+  const disconnect = new AbortController();
+  const deadline = AbortSignal.timeout(85_000);
+  const signal = AbortSignal.any([disconnect.signal, deadline]);
+  const onClose = () => { if (!res.writableEnded) disconnect.abort(); };
+  res.once("close", onClose);
   const chat = axios.create({
     baseURL: `${process.env.CHAT_SERVER}/api/chat`,
     headers: { Authorization: `Bearer ${user.actk}` },
     timeout: 8000,
     maxRedirects: 0,
+    signal,
   });
 
   try {
     // Check ownership on every request, including when Redis has the history.
-    const { data: chatInfo } = await chat.get(`/title/${id}`);
     const { data: previous } = await chat.get(`/turn/${id}/${requestId}`);
     if (previous.data) {
       if (previous.data[0]?.content !== prompt) {
@@ -47,21 +61,59 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       }
       return res.json(previous);
     }
-    const history = await getMemory(user._id, id, chatInfo.historyVersion, async () => {
+    const history = await getMemory(user._id, id, previous.historyVersion, async () => {
       const { data } = await chat.get(`/${id}`);
       return data.data.messages;
     });
-    const result = await graph.invoke({ prompt, history });
+    const generationStarted = performance.now();
+    let result: Partial<AgentState> = {};
+    const streamReply = req.get("Accept") === "application/x-ndjson";
+    if (streamReply) {
+      res.set({
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      });
+      res.flushHeaders();
+      const chunks = await graph.stream({ prompt, history }, { signal, streamMode: ["messages", "values"] });
+      let firstDelta = true;
+      for await (const [mode, value] of chunks) {
+        if (mode === "values") {
+          result = value;
+        } else {
+          const [message, metadata] = value;
+          if (metadata.langgraph_node !== "chat" && metadata.langgraph_node !== "coding") continue;
+          const delta = visibleText(message.content);
+          if (!delta) continue;
+          if (firstDelta) {
+            console.info("Agent first response token", { durationMs: Math.round(performance.now() - generationStarted) });
+            firstDelta = false;
+          }
+          res.write(JSON.stringify({ delta }) + "\n");
+        }
+      }
+    } else {
+      result = await graph.invoke({ prompt, history }, { signal });
+    }
+    signal.throwIfAborted();
+    console.info("Agent generation", { durationMs: Math.round(performance.now() - generationStarted) });
 
     const { data: turn } = await chat.post("/turn", {
       chatId: id,
       requestId,
       prompt,
-      response: result.aiResponse,
+      response: visibleText(result.aiResponse),
       images: result.images,
     }, { headers: { "X-Agent-Write-Secret": secret } });
+    if (streamReply) return res.end(JSON.stringify(turn) + "\n");
     return res.json(turn);
   } catch (error) {
+    if (disconnect.signal.aborted) return;
+    if (res.headersSent) {
+      const message = deadline.aborted ? "The reply timed out. Please retry." : "Could not finish the reply. Please retry.";
+      return res.end(JSON.stringify({ error: message }) + "\n");
+    }
+    if (deadline.aborted) return res.status(504).json({ message: "The reply timed out. Please retry." });
     if (axios.isAxiosError(error)) {
       const status = error.response?.status;
       if (status === 404) return res.status(404).json({ message: "Chat not found" });
@@ -73,5 +125,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       return res.status(502).json({ message: "Chat service unavailable" });
     }
     return getServerError(res, error, "Agent");
+  } finally {
+    res.off("close", onClose);
   }
 };

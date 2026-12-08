@@ -5,6 +5,7 @@ import { useDispatch } from "react-redux";
 import { type AppDispatch, useAppSelector } from "@/app/redux/store";
 import { setLoginStatus } from "@/app/redux/slices/User";
 import { loginSwitch } from "@/app/redux/slices/Popup";
+import { readReply } from "@/utils/readReply";
 
 let pendingRefresh: Promise<Response> | undefined;
 
@@ -12,6 +13,7 @@ function refreshSession() {
   pendingRefresh ??= fetch("/api/auth/refresh", {
     method: "POST",
     headers: { "X-Session-Refresh": "1" },
+    signal: AbortSignal.timeout(8000),
   }).finally(() => {
     pendingRefresh = undefined;
   });
@@ -31,6 +33,8 @@ export type RequestFn<T = unknown> = (
   customHeaders?: Record<string, string>,
   redirect?: boolean,
   retry?: boolean,
+  signal?: AbortSignal,
+  onDelta?: (delta: string) => void,
 ) => Promise<ApiResponse<T>>;
 
 const useApi = <T = unknown>() => {
@@ -53,14 +57,16 @@ const useApi = <T = unknown>() => {
   );
 
   const sendRequest = useCallback(
-    async (
+    async function request(
       url: string,
       method: string = "GET",
       body: unknown = null,
       customHeaders: Record<string, string> = {},
       redirect: boolean = true,
-      retry: boolean = true, // prevent infinite loop
-    ): Promise<ApiResponse<T>> => {
+      retry: boolean = true,
+      signal?: AbortSignal,
+      onDelta?: (delta: string) => void,
+    ): Promise<ApiResponse<T>> {
       setLoading(true);
       setError(null);
       setStatus(null);
@@ -81,6 +87,7 @@ const useApi = <T = unknown>() => {
           method,
           headers,
           credentials: "include",
+          signal: signal ?? AbortSignal.timeout(12_000),
           body:
             body instanceof FormData
               ? body
@@ -93,7 +100,9 @@ const useApi = <T = unknown>() => {
       try {
         const response = await makeRequest();
         setStatus(response.status);
-        const modResponse = await response.json().catch(() => null);
+        const modResponse = response.ok && response.headers.get("content-type")?.includes("application/x-ndjson")
+          ? await readReply<T>(response, onDelta)
+          : await response.json().catch(() => null);
         if (
           response.status === 401 &&
           ["token expired", "invalid token", "not authenticated", "token not active"].includes(modResponse?.issue) &&
@@ -111,13 +120,15 @@ const useApi = <T = unknown>() => {
                 error: refreshRes.status === 401 ? "Session expired" : "Session refresh unavailable",
               };
             }
-            return await sendRequest(
+            return await request(
               url,
               method,
               body,
               customHeaders,
               redirect,
               false,
+              signal,
+              onDelta,
             );
           } catch (err) {
             console.error(err);
@@ -138,7 +149,8 @@ const useApi = <T = unknown>() => {
             success: false,
             data: modResponse,
             status: response.status,
-            error: modResponse?.message || "Request failed",
+            error: modResponse?.message ||
+              (response.status === 429 ? "Too many requests. Wait a moment and try again." : "Request failed"),
           };
         }
 
@@ -153,14 +165,15 @@ const useApi = <T = unknown>() => {
           status: response.status,
         };
       } catch (err: unknown) {
-        const internalErrorStatus = 500;
+        const timedOut = err instanceof DOMException && err.name === "TimeoutError";
+        const cancelled = err instanceof DOMException && err.name === "AbortError";
+        const internalErrorStatus = timedOut ? 504 : cancelled ? 499 : 503;
         setStatus(internalErrorStatus);
 
-        let errorMessage = "Unexpected error";
-
-        if (err instanceof Error) {
-          errorMessage = err.message;
-        }
+        const errorMessage = timedOut ? "The request timed out. Please retry."
+          : cancelled ? "Request stopped."
+          : err instanceof TypeError ? "Couldn't reach the service. Check your connection and retry."
+          : err instanceof Error ? err.message : "Unexpected error";
 
         setError(errorMessage);
 

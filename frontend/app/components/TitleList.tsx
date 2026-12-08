@@ -1,197 +1,76 @@
-import {
-  Archive,
-  Ellipsis,
-  LucideIcon,
-  Pencil,
-  Share,
-  Trash,
-} from "lucide-react";
-import { Chat, deleteChat, RecentChat } from "../redux/slices/Chat";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { Ellipsis } from "lucide-react";
+import toast from "react-hot-toast";
 import useApi from "@/hooks/useApi";
+import { addPinChat, deleteChat, renameChat, setUnpinChat, type RecentChat } from "../redux/slices/Chat";
 import { useAppDispatch } from "../redux/store";
-import { setRecentChatLoading } from "../redux/slices/LoadingStates";
+import type { Data } from "@/types/data";
+import Loader from "./Loader";
 
-export default function TitleList({
-  item,
-  selectedChat,
-  Picon,
-  Pname,
-  PClick,
-}: {
+export default function TitleList({ item, onChange }: {
   item: RecentChat;
-  selectedChat: Chat | null;
-  Pname: string;
-  Picon: LucideIcon;
-  PClick: (id: string) => void;
+  onChange: (item: RecentChat | null, id: string) => void;
 }) {
-  const { sendRequest } = useApi();
-  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(item.title);
+  const { loading, sendRequest } = useApi<Data<RecentChat>>();
   const dispatch = useAppDispatch();
-  const optionRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const [options, setOptions] = useState<boolean>(false);
-  const [measurement, setMeasurement] = useState<{
-    top: number;
-    width: number;
-    height: number;
-    left: number;
-    bottom: number;
-  } | null>(null);
-  const [optionDirection, setOptionDirection] = useState<{
-    dir: "top" | "bottom";
-    value: number;
-  }>({ dir: "bottom", value: 0 });
+  const router = useRouter();
+  const active = usePathname().replace(/^\/c(?:=|%3d)/i, "/") === `/${item._id}`;
 
-  const updateMeasurement = () => {
-    if (!optionRef.current) return;
-    const data = optionRef.current.getBoundingClientRect();
-    if (window.innerHeight - data.bottom <= 250) {
-      setOptionDirection({
-        dir: "bottom",
-        value: window.innerHeight - data.bottom + 20,
-      });
-    } else {
-      setOptionDirection({ dir: "top", value: data.top + data.height - 5 });
+  async function mutate(action: "pin" | "rename" | "delete") {
+    if (loading) return;
+    if (action === "delete" && !window.confirm(`Delete “${item.title}”?`)) return;
+    const id = item._id;
+    const path = action === "pin" ? `api/chat/${item.pinned ? "unpin" : "pin"}/${id}` : `api/chat/${id}`;
+    const response = await sendRequest(path, action === "delete" ? "DELETE" : "PATCH",
+      action === "rename" ? { title } : undefined);
+    if (!response.success) {
+      toast.error(response.error || "Could not update this conversation.");
+      return;
     }
-    setMeasurement({
-      top: data.top,
-      width: data.width,
-      left: data.left,
-      height: data.height,
-      bottom: data.bottom,
-    });
-  };
-
-  const handleDelete = () => {
-    dispatch(setRecentChatLoading(true));
-    sendRequest(`api/chat/${item._id}`, "DELETE")
-      .then((result) => {
-        if (result && result.success) {
-          const data = result.data as { id: string } | null;
-          if (data && data.id) dispatch(deleteChat(data.id));
-          router.push("/");
-        }
-      })
-      .finally(() => {
-        dispatch(setRecentChatLoading(false));
-      });
-  };
-  useEffect(() => {
-    if (!options) return;
-    updateMeasurement();
-    const handleScroll = () => {
-      updateMeasurement();
-    };
-    window.addEventListener(
-      "scroll",
-      () => {
-        setOptions(false);
-        handleScroll();
-      },
-      true,
-    );
-    return () => {
-      window.removeEventListener(
-        "scroll",
-        () => {
-          setOptions(false);
-          handleScroll();
-        },
-        true,
-      );
-    };
-  }, [options]);
-
-  useEffect(() => {
-    if (!options) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (fieldRef.current && !fieldRef.current.contains(e.target as Node)) {
-        setOptions(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [options]);
+    if (action === "delete") {
+      dispatch(deleteChat(id));
+      onChange(null, id);
+      if (window.location.pathname.replace(/^\/c(?:=|%3d)/i, "/") === `/${id}`) router.replace("/");
+    } else if (response.data?.data) {
+      const updated = response.data.data;
+      if (action === "rename") dispatch(renameChat(updated));
+      else dispatch(updated.pinned ? addPinChat(updated) : setUnpinChat(updated));
+      onChange(updated, id);
+    }
+    setOpen(false);
+    setEditing(false);
+  }
 
   return (
-    <div
-      ref={optionRef}
-      className={`relative group justify-between flex rounded-lg items-center ${selectedChat?._id == item._id && "bg-bgsec/90"} p-2 cursor-pointer hover:bg-bgsec/90 active:bg-bgsec/90 ${options && "bg-bgsec/90"}`}
-    >
-      <p
-        onClick={() => {
-          router.push(`/c=${item._id}`);
-        }}
-        className="font-thin text-sm break-all line-clamp-1 grow"
-      >
-        {item.title}
-      </p>
-      <div
-        className={`${options ? "flex" : "hidden"} text-txsec flex-nowrap gap-4 items-center self-center mt-1 group-hover:flex group-active:flex`}
-      >
-        <Picon
-          size={16}
-          className="rotate-45 hover:text-txpri transition-all"
-          onClick={() => {
-            PClick(item._id);
-          }}
-        />
-        <Ellipsis
-          onClick={() => setOptions((prev) => !prev)}
-          size={16}
-          className=" hover:text-txpri transition-all"
-        />
+    <li aria-busy={loading} className={`relative rounded-lg px-2 py-1 ${active ? "bg-bgsec" : "hover:bg-bgsec"}`}>
+      <div className="flex items-center gap-1">
+        <Link href={`/${item._id}`} aria-current={active ? "page" : undefined} className="min-w-0 grow truncate py-1 text-sm">
+          {item.title}
+        </Link>
+        <button type="button" onClick={() => setOpen(!open)} disabled={loading}
+          aria-label={`Actions for ${item.title}`} aria-expanded={open} className="rounded p-1 hover:bg-bgpri">
+          {loading ? <Loader size={3} /> : <Ellipsis size={16} />}
+        </button>
       </div>
-      {measurement && options && (
-        <div
-          ref={fieldRef}
-          style={{
-            ...(optionDirection.dir == "top"
-              ? { top: `${optionDirection.value}px` }
-              : { bottom: `${optionDirection.value}px` }),
-            left: `${measurement.left + measurement.width - 40}px`,
-          }}
-          className={`fixed bg-bgsec z-100 flex flex-col outline-none focus:outline-none items-center rounded-2xl p-2 text-txpri/95`}
-        >
-          <div>
-            <div className="py-2 px-4 hover:bg-borderhl/80 transition-all w-full rounded-xl flex flex-nowrap gap-2 items-center">
-              <Share size={18} />
-              <p className="text-sm">Share</p>
-            </div>
-            <div className="py-2 px-4 hover:bg-borderhl/80 transition-all w-full rounded-xl flex flex-nowrap gap-2 items-center">
-              <Pencil size={18} />
-              <p className="text-sm">Rename</p>
-            </div>
-          </div>
-          <hr className="border border-borderhl/40 w-full my-2" />
-          <div>
-            <div
-              className="py-2 px-4 hover:bg-borderhl/80 transition-all w-full rounded-xl flex flex-nowrap gap-2 items-center"
-              onClick={() => {
-                PClick(item._id);
-              }}
-            >
-              <Picon className="rotate-45" size={18} />
-              <p className="text-sm">{Pname} Chat</p>
-            </div>
-            <div className="py-2 px-4 hover:bg-borderhl/80 transition-all w-full rounded-xl flex flex-nowrap gap-2 items-center">
-              <Archive size={18} />
-              <p className="text-sm">Archive</p>
-            </div>
-            <div
-              className="py-2 px-4 hover:bg-borderhl/80 transition-all w-full rounded-xl flex flex-nowrap gap-2 items-center"
-              onClick={handleDelete}
-            >
-              <Trash size={18} />
-              <p className="text-sm">Delete</p>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      {open && <div className="flex flex-wrap gap-1 pb-1 text-xs" onKeyDown={(event) => {
+        if (event.key === "Escape") { setOpen(false); setEditing(false); }
+      }}>
+        <button type="button" disabled={loading} onClick={() => void mutate("pin")} className="rounded px-1 py-1 hover:bg-bgpri">{item.pinned ? "Unpin" : "Pin"}</button>
+        <button type="button" disabled={loading} onClick={() => { setEditing(true); setTitle(item.title); }} className="rounded px-1 py-1 hover:bg-bgpri">Rename</button>
+        <button type="button" disabled={loading} onClick={() => void mutate("delete")} className="rounded px-1 py-1 text-red-300 hover:bg-bgpri">Delete</button>
+      </div>}
+      {open && editing && <form className="flex gap-1 pb-2 text-sm" onSubmit={(event) => { event.preventDefault(); void mutate("rename"); }}>
+        <input autoFocus aria-label="Conversation title" className="min-w-0 flex-1 rounded border border-border bg-bgpri px-1" maxLength={100} required
+          value={title} onChange={(event) => setTitle(event.target.value)} />
+        <button disabled={loading || !title.trim()} className="rounded px-1 hover:bg-bgpri">Save</button>
+      </form>}
+    </li>
   );
 }

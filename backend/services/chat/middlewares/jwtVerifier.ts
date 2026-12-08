@@ -23,6 +23,7 @@ const jwtVerifier = async (
     }
     await axios
       .get(`${process.env.AUTH_SERVER}/api/auth/user`, {
+        timeout: 4000,
         withCredentials: true,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -38,6 +39,7 @@ const jwtVerifier = async (
     if (axios.isAxiosError(err) && err.response?.status === 401) {
       return res.status(401).json(err.response.data);
     }
+    if (axios.isAxiosError(err)) return res.status(502).json({ message: "Auth service unavailable" });
     getServerError(res, err, "Chat JwtVerifier");
   }
 };

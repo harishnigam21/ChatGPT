@@ -12,6 +12,7 @@ export interface Chat {
   title: string;
   pinned: boolean;
   messages: Message[];
+  nextCursor?: string | null;
   createdAt: Date;
 }
 export interface RecentChat {
@@ -24,13 +25,15 @@ interface ChatState {
   selectedChat: Chat | null;
   recentChatsList: RecentChat[];
   pinChatsList: RecentChat[];
-  pendingTurn: { chatId: string; requestId: string; prompt: string } | null;
+  historyHydrated: boolean;
+  pendingTurn: { chatId: string; requestId: string; prompt: string; reply?: string } | null;
   recentMessagesByChat: Record<string, Message[]>;
 }
 const initialState: ChatState = {
   selectedChat: null,
   recentChatsList: [],
   pinChatsList: [],
+  historyHydrated: false,
   pendingTurn: null,
   recentMessagesByChat: {},
 };
@@ -56,6 +59,7 @@ const chatSlice = createSlice({
     },
     setRecentChat: (state, action: PayloadAction<RecentChat[]>) => {
       state.recentChatsList = action.payload;
+      state.historyHydrated = true;
     },
     addRecentChat: (state, action: PayloadAction<RecentChat>) => {
       if (!state.recentChatsList.some(({ _id }) => _id === action.payload._id) &&
@@ -107,6 +111,24 @@ const chatSlice = createSlice({
     setPendingTurn: (state, action: PayloadAction<ChatState["pendingTurn"]>) => {
       state.pendingTurn = action.payload;
     },
+    addReplyDelta: (state, action: PayloadAction<{ requestId: string; delta: string }>) => {
+      const turn = state.pendingTurn;
+      if (turn?.requestId === action.payload.requestId) turn.reply = (turn.reply ?? "") + action.payload.delta;
+    },
+    prependMessages: (state, action: PayloadAction<Pick<Chat, "_id" | "messages" | "nextCursor">>) => {
+      const chat = state.selectedChat;
+      if (chat?._id !== action.payload._id) return;
+      const ids = new Set(chat.messages.map(({ _id }) => _id));
+      chat.messages.unshift(...action.payload.messages.filter(({ _id }) => !ids.has(_id)));
+      chat.nextCursor = action.payload.nextCursor;
+    },
+    renameChat: (state, action: PayloadAction<Pick<RecentChat, "_id" | "title">>) => {
+      const { _id, title } = action.payload;
+      if (state.selectedChat?._id === _id) state.selectedChat.title = title;
+      for (const item of [...state.recentChatsList, ...state.pinChatsList]) {
+        if (item._id === _id) item.title = title;
+      }
+    },
     addTurn: (state, action: PayloadAction<{ chatId: string; messages: Message[] }>) => {
       const { chatId, messages } = action.payload;
       const relevant = messages.filter((message) => message.chatId === chatId);
@@ -143,6 +165,9 @@ export const {
   setRecentChat,
   addRecentChat,
   setPendingTurn,
+  addReplyDelta,
+  prependMessages,
+  renameChat,
   addTurn,
   setPinChat,
   addPinChat,
