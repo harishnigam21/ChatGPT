@@ -42,7 +42,7 @@ export async function proxy(request: NextRequest) {
     if (!refreshed.ok) return refreshed.status === 401 ? proceed() : unavailable();
 
     const cookies = refreshed.headers.getSetCookie();
-    const accessCookie = cookies.find((cookie) => cookie.startsWith("actk="));
+    const accessCookie = cookies.findLast((cookie) => cookie.startsWith("actk="));
     if (!accessCookie) return unavailable();
 
     // The current render and the browser both need the renewed access token.

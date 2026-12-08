@@ -1,2 +1,4 @@
-//whishlist, only this origin can have access to our backend
-export const whitelist = [process.env.CLIENT_URL];
+export const whitelist = (process.env.CLIENT_URL ?? "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);

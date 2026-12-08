@@ -1,20 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { CookieOptions, Request, Response } from "express";
+import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { isValidObjectId } from "mongoose";
 import User from "../models/User";
 import { getServerError } from "../utils/serverError";
 
-function sessionCookieOptions(): CookieOptions {
-  const secure = process.env.IN_PRODUCTION === "true";
-  return {
-    httpOnly: true,
-    secure,
-    sameSite: secure ? "none" : "lax",
-    domain: process.env.TOP_DOMAIN,
-    path: "/",
-  };
-}
+import { clearSessionCookies, writeSessionCookies } from "../utils/sessionCookies";
 
 export async function refreshSession(req: Request, res: Response) {
   res.set("Cache-Control", "no-store");
@@ -74,12 +65,7 @@ export async function refreshSession(req: Request, res: Response) {
       process.env.ACCESS_TOKEN_KEY as string,
       { expiresIn: "1d" },
     );
-    const cookieOptions = sessionCookieOptions();
-    res.cookie("actk", accessToken, { ...cookieOptions, maxAge: 86_400_000 });
-    res.cookie("jwt", session.refreshToken, {
-      ...cookieOptions,
-      expires: new Date(decoded.exp * 1000),
-    });
+    writeSessionCookies(res, accessToken, session.refreshToken);
     return res.status(204).end();
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError) {
@@ -136,8 +122,7 @@ export async function logoutSession(req: Request, res: Response) {
         },
       );
     }
-    res.clearCookie("actk", sessionCookieOptions());
-    res.clearCookie("jwt", sessionCookieOptions());
+    clearSessionCookies(res);
     return res.status(204).end();
   } catch (error) {
     return getServerError(res, error, "Session logout");

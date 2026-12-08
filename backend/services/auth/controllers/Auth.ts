@@ -9,13 +9,18 @@ import { getServerError } from "../utils/serverError";
 import { AuthRequest } from "../types/AuthRequest";
 import cloudinary from "../utils/cloudinary";
 import redisConnect from "../config/connect";
-const in_production = process.env.IN_PRODUCTION === "true";
+import { writeSessionCookies } from "../utils/sessionCookies";
 
 export const LogIn = async (req: Request, res: Response) => {
-  const { token, email } = req.body;
+  res.set("Cache-Control", "no-store");
+  if (req.get("X-Session-Request") !== "1") {
+    return res.status(403).json({ message: "Invalid sign-in request" });
+  }
+
+  const { token, email } = req.body ?? {};
   try {
     if (!token && !email) {
-      return res.status(400).json({ messgae: "Invalid Login" });
+      return res.status(400).json({ message: "Invalid Login" });
     }
     if (token) {
       const decoded = await getAuth(app).verifyIdToken(token);
@@ -55,20 +60,7 @@ export const LogIn = async (req: Request, res: Response) => {
         newUser.refreshToken = refresh_token;
         newUser.sessionId = sessionId;
         await newUser.save();
-        res.cookie("actk", access_token, {
-          httpOnly: true,
-          maxAge: 24 * 60 * 60 * 1000,
-          secure: in_production,
-          sameSite: in_production ? "none" : "lax",
-          domain: process.env.TOP_DOMAIN,
-        });
-        res.cookie("jwt", refresh_token, {
-          httpOnly: true,
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-          secure: in_production,
-          sameSite: in_production ? "none" : "lax",
-          domain: process.env.TOP_DOMAIN,
-        });
+        writeSessionCookies(res, access_token, refresh_token);
         const eUser = {
           _id: newUser._id,
           firstName: newUser.firstName,
@@ -126,20 +118,7 @@ export const LogIn = async (req: Request, res: Response) => {
         "EX",
         7 * 24 * 60 * 60,
       );
-      res.cookie("actk", access_token, {
-        httpOnly: true,
-        maxAge: 24 * 60 * 60 * 1000,
-        secure: in_production,
-        sameSite: in_production ? "none" : "lax",
-        domain: process.env.TOP_DOMAIN,
-      });
-      res.cookie("jwt", refresh_token, {
-        httpOnly: true,
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-        secure: in_production,
-        sameSite: in_production ? "none" : "lax",
-        domain: process.env.TOP_DOMAIN,
-      });
+      writeSessionCookies(res, access_token, refresh_token);
       return res.status(200).json({
         data: eUser,
       });
@@ -204,20 +183,7 @@ export const LogIn = async (req: Request, res: Response) => {
       "EX",
       7 * 24 * 60 * 60,
     );
-    res.cookie("actk", access_token, {
-      httpOnly: true,
-      maxAge: 24 * 60 * 60 * 1000,
-      secure: in_production,
-      sameSite: in_production ? "none" : "lax",
-      domain: process.env.TOP_DOMAIN,
-    });
-    res.cookie("jwt", refresh_token, {
-      httpOnly: true,
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      secure: in_production,
-      sameSite: in_production ? "none" : "lax",
-      domain: process.env.TOP_DOMAIN,
-    }); //TODO: add secure:true at production level
+    writeSessionCookies(res, access_token, refresh_token);
     console.log("Successfully Verified User : ", ExistingUser.email);
     return res.status(200).json({
       message: "Successfully Verified User",

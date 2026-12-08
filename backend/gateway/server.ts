@@ -3,8 +3,8 @@ import "dotenv/config";
 import express, { type ErrorRequestHandler } from "express";
 import cors from "cors";
 import corsOptions from "./config/cors";
+import { whitelist } from "./config/whitelist";
 import cookieParser from "cookie-parser";
-import credentials from "./middlewares/credentials";
 import jwtVerifier from "./middlewares/jwtVerifier";
 import { eProxy } from "./utils/eProxy";
 
@@ -12,7 +12,14 @@ const app = express();
 const PORT = process.env.PORT || 5008;
 app.use(express.json());
 app.use(cookieParser());
-app.use(credentials);
+app.use("/api", (req, res, next) => {
+  const origin = req.get("Origin");
+  if (origin && !whitelist.includes(origin)) {
+    res.status(403).json({ message: "Origin is not allowed" });
+    return;
+  }
+  next();
+});
 app.use(cors(corsOptions));
 
 // gateways
