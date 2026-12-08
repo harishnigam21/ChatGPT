@@ -8,7 +8,7 @@ import LayoutSlice from "./slices/Layout";
 import LoadingState from "./slices/LoadingStates";
 
 enableMapSet();
-const store = configureStore({
+export const makeStore = () => configureStore({
   reducer: {
     user: UserSlice,
     popup: PopupSlice,
@@ -17,9 +17,9 @@ const store = configureStore({
     loadings: LoadingState,
   },
 });
-export type RootState = ReturnType<typeof store.getState>;
-export type AppDispatch = typeof store.dispatch;
+export type AppStore = ReturnType<typeof makeStore>;
+export type RootState = ReturnType<AppStore["getState"]>;
+export type AppDispatch = AppStore["dispatch"];
 
 export const useAppDispatch: () => AppDispatch = useDispatch;
 export const useAppSelector: TypedUseSelectorHook<RootState> = useSelector;
-export default store;

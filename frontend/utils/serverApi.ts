@@ -14,12 +14,19 @@ export async function serverFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/${url}`, {
-    method,
-    headers,
-    credentials: "include",
-    body: body instanceof FormData ? body : body ? JSON.stringify(body) : null,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/${url}`, {
+      method,
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+      body: body instanceof FormData ? body : body ? JSON.stringify(body) : null,
+    });
+  } catch (error) {
+    console.error("API request failed", { url, error });
+    return { success: false, data: null, status: 503 };
+  }
 
   if (!response.ok) {
     return { success: false, data: null, status: response.status };

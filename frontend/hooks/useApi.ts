@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import { useDispatch } from "react-redux";
-import { AppDispatch } from "@/app/redux/store";
+import { type AppDispatch, useAppSelector } from "@/app/redux/store";
 import { setLoginStatus } from "@/app/redux/slices/User";
 import { loginSwitch } from "@/app/redux/slices/Popup";
 
@@ -40,17 +39,17 @@ const useApi = <T = unknown>() => {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<number | null>(null);
 
-  const router = useRouter();
+  const loginStatus = useAppSelector((store) => store.user.loginStatus);
   const dispatch = useDispatch<AppDispatch>();
 
   const handleGlobalStatus = useCallback(
     (statusCode: number) => {
       if (statusCode === 401) {
-        dispatch(setLoginStatus("unauthenticated"));
+        dispatch(setLoginStatus(loginStatus === "unauthenticated" ? "unauthenticated" : "expired"));
         dispatch(loginSwitch(true));
       }
     },
-    [router, dispatch],
+    [loginStatus, dispatch],
   );
 
   const sendRequest = useCallback(
@@ -94,19 +93,17 @@ const useApi = <T = unknown>() => {
       try {
         const response = await makeRequest();
         setStatus(response.status);
-        const modResponse = await response.json();
-        if (modResponse.issue && modResponse.issue == "not verified") {
-          dispatch(loginSwitch(true));
-        }
+        const modResponse = await response.json().catch(() => null);
         if (
           response.status === 401 &&
-          ["token expired", "invalid token", "not authenticated", "token not active"].includes(modResponse.issue) &&
+          ["token expired", "invalid token", "not authenticated", "token not active"].includes(modResponse?.issue) &&
           retry
         ) {
           try {
             const refreshRes = await refreshSession();
             if (!refreshRes.ok) {
               if (refreshRes.status === 401) handleGlobalStatus(401);
+              else dispatch(setLoginStatus("unavailable"));
               return {
                 success: false,
                 data: null,
@@ -124,6 +121,7 @@ const useApi = <T = unknown>() => {
             );
           } catch (err) {
             console.error(err);
+            dispatch(setLoginStatus("unavailable"));
             return {
               success: false,
               data: null,
@@ -140,10 +138,13 @@ const useApi = <T = unknown>() => {
             success: false,
             data: modResponse,
             status: response.status,
-            error: modResponse.message || "Request failed",
+            error: modResponse?.message || "Request failed",
           };
         }
 
+        if (modResponse === null && response.status !== 204) {
+          return { success: false, data: null, status: 502, error: "Invalid API response" };
+        }
         setData(modResponse);
 
         return {
@@ -177,7 +178,7 @@ const useApi = <T = unknown>() => {
         setLoading(false);
       }
     },
-    [handleGlobalStatus, dispatch, router],
+    [handleGlobalStatus, dispatch],
   );
 
   return { data, loading, error, status, sendRequest };

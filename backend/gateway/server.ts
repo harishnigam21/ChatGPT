@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
 import cors from "cors";
 import corsOptions from "./config/cors";
 import cookieParser from "cookie-parser";
@@ -37,6 +37,24 @@ app.use(
   jwtVerifier,
   eProxy(process.env.AGENT_SERVER as string, "/api/agent"),
 );
+
+app.use("/api", (_req, res) => {
+  res.status(404).json({ message: "API route not found" });
+});
+
+const handleApiError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  if (error.type === "entity.parse.failed") {
+    res.status(400).json({ message: "Invalid JSON request" });
+    return;
+  }
+  console.error("Gateway request failed", error.message);
+  res.status(502).json({ message: "Upstream service unavailable" });
+};
+app.use(handleApiError);
 
 app.listen(PORT, () => {
   console.log(`Gateway is running on port ${PORT}`);

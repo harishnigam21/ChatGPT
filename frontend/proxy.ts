@@ -12,6 +12,13 @@ function accessTokenNeedsRefresh(token: string | undefined) {
 }
 
 export async function proxy(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  headers.delete("x-app-refresh-unavailable");
+  const proceed = () => NextResponse.next({ request: { headers } });
+  const unavailable = () => {
+    headers.set("x-app-refresh-unavailable", "1");
+    return proceed();
+  };
   const refreshToken = request.cookies.get("jwt")?.value;
   const backend = process.env.NEXT_PUBLIC_BACKEND_URL;
   if (
@@ -19,7 +26,7 @@ export async function proxy(request: NextRequest) {
     !refreshToken ||
     !accessTokenNeedsRefresh(request.cookies.get("actk")?.value)
   ) {
-    return NextResponse.next();
+    return proceed();
   }
 
   try {
@@ -32,14 +39,13 @@ export async function proxy(request: NextRequest) {
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });
-    if (!refreshed.ok) return NextResponse.next();
+    if (!refreshed.ok) return refreshed.status === 401 ? proceed() : unavailable();
 
     const cookies = refreshed.headers.getSetCookie();
     const accessCookie = cookies.find((cookie) => cookie.startsWith("actk="));
-    if (!accessCookie) return NextResponse.next();
+    if (!accessCookie) return unavailable();
 
     // The current render and the browser both need the renewed access token.
-    const headers = new Headers(request.headers);
     request.cookies.set("actk", accessCookie.split(";", 1)[0].slice("actk=".length));
     headers.set("cookie", request.cookies.toString());
 
@@ -49,7 +55,7 @@ export async function proxy(request: NextRequest) {
     return response;
   } catch (error) {
     console.error("Session refresh failed during navigation", error);
-    return NextResponse.next();
+    return unavailable();
   }
 }
 

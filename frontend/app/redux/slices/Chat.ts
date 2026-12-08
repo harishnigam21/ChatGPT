@@ -1,3 +1,4 @@
+import { setLoginStatus } from "./User";
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 export interface Message {
   _id: string;
@@ -112,6 +113,11 @@ const chatSlice = createSlice({
       );
       state.pinChatsList = state.pinChatsList.filter((item) => item._id !== id);
     },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(setLoginStatus, (state, action) =>
+      action.payload === "authenticated" ? state : initialState,
+    );
   },
 });
 export const {

@@ -1,3 +1,4 @@
+import { setLoginStatus } from "./User";
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 const initialState: {
   messageLoading: boolean;
@@ -21,6 +22,11 @@ const LoadingState = createSlice({
     setRecentChatLoading: (state, action: PayloadAction<boolean>) => {
       state.recentChatLoading = action.payload;
     },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(setLoginStatus, (state, action) =>
+      action.payload === "authenticated" ? state : initialState,
+    );
   },
 });
 

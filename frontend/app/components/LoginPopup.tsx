@@ -7,19 +7,22 @@ import { setLoginStatus, setUser } from "../redux/slices/User";
 import { FcGoogle } from "react-icons/fc";
 import { SiRefinedgithub } from "react-icons/si";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Loader from "./Loader";
 
 export default function LoginPopup() {
   const [loading, setLoading] = useState<boolean>(false);
   const loginPopup = useAppSelector((store) => store.popup.login);
   const dispatch = useAppDispatch();
+  const router = useRouter();
+  const expired = useAppSelector((store) => store.user.loginStatus === "expired");
   return (
     loginPopup && (
-      <section className="bg-transparent backdrop-blur-sm fixed top-0 left-0 w-full h-full flex items-center-safe justify-center-safe">
+      <section className="bg-transparent backdrop-blur-sm fixed top-0 left-0 z-50 w-full h-full flex items-center-safe justify-center-safe">
         <div className="relative w-100 max-w-9/10 bg-bgsec rounded-xl p-8 flex flex-col items-center gap-3">
           <h2 className="text-2xl">Log in or sign up</h2>
           <p className="text-center font-light">
-            You’ll get smarter responses and can upload files, images, and more.
+            {expired ? "Your session expired. Log in again to continue." : "Log in to access your saved chats."}
           </p>
           {/* Google */}
           <div
@@ -30,14 +33,13 @@ export default function LoginPopup() {
                 setLoading(true);
                 const userData = await LogInWithGoogle();
                 if (!userData || !userData.data) {
-                  dispatch(setLoginStatus("unauthenticated"));
                   return;
                 }
                 localStorage.removeItem("actk");
                 dispatch(setUser(userData.data));
                 dispatch(setLoginStatus("authenticated"));
                 dispatch(loginSwitch(false));
-                window.location.reload();
+                router.refresh();
               } catch (error) {
               } finally {
                 setLoading(false);

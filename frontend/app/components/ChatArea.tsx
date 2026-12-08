@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUp, ChevronDown, Mic, Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector } from "../redux/store";
 import useApi from "@/hooks/useApi";
 import toast from "react-hot-toast";
@@ -26,8 +26,14 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { selectedChat } = useAppSelector((store) => store.chat);
   const { sendRequest } = useApi();
+  const [retryingSession, retrySession] = useTransition();
+  const signedOut = loginStatus === "unauthenticated" || loginStatus === "expired";
 
   const handleSendMessage = async () => {
+    if (loginStatus !== "authenticated") {
+      if (signedOut) dispatch(loginSwitch(true));
+      return;
+    }
     dispatch(setMessageLoading(true));
     const inputBackup = input;
     setInput("");
@@ -115,9 +121,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   }, [input]);
 
   return (
-    <section className=" pr-1 flex flex-col w-full overflow-x-hidden">
+    <section className="flex min-w-0 flex-1 flex-col overflow-x-hidden pr-1">
       {/* !login header */}
-      {loginStatus !== "authenticated" && (
+      {signedOut && (
         <article className="flex w-full overflow-hidden justify-between p-0.5">
           <div className="flex py-2.5 px-1.5 gap-1 rounded-md hover:bg-bgsec active:bg-bgsec items-center cursor-pointer">
             <h3 className="font-bold">
@@ -140,6 +146,25 @@ function ChatArea({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </article>
+      )}
+      {loginStatus === "unavailable" && (
+        retryingSession ? (
+          <div role="status" aria-label="Checking your session" className="flex min-h-14 items-center justify-between gap-3 p-3 motion-safe:animate-pulse">
+            <div aria-hidden="true" className="h-3 w-64 max-w-3/4 rounded-md bg-white/10" />
+            <div aria-hidden="true" className="h-7 w-14 rounded-lg bg-white/10" />
+          </div>
+        ) : (
+          <div role="status" className="flex min-h-14 items-center justify-between gap-3 p-3 text-sm">
+            <p>Unable to check your session. Please try again.</p>
+            <button
+              type="button"
+              onClick={() => retrySession(() => router.refresh())}
+              className="rounded-lg border border-border px-3 py-1"
+            >
+              Retry
+            </button>
+          </div>
+        )
       )}
       <article className="flex flex-col items-center justify-center w-full h-full pb-5 gap-4">
         {children}
@@ -174,7 +199,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                   <Mic strokeWidth={1.5} size={20} className="" />
                 </div>
                 <button
-                  disabled={sendDisable}
+                  disabled={sendDisable || loginStatus === "unavailable" || loginStatus === "loading"}
                   className={`p-2 cursor-pointer ${sendDisable ? "bg-borderhl text-black" : "bg-pri text-white"} rounded-full`}
                   onClick={handleSendMessage}
                 >

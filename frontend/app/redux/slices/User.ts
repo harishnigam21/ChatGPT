@@ -11,14 +11,21 @@ export interface User {
   email: string;
 }
 
+export type LoginStatus =
+  | "loading"
+  | "unauthenticated"
+  | "authenticated"
+  | "expired"
+  | "unavailable";
+
 interface stateProps {
   userInfo: User | null;
-  loginStatus: "loading" | "unauthenticated" | "authenticated";
+  loginStatus: LoginStatus;
 }
 
 const initialState: stateProps = {
   userInfo: null,
-  loginStatus: "unauthenticated",
+  loginStatus: "loading",
 };
 const UserSlice = createSlice({
   name: "user",
@@ -30,9 +37,10 @@ const UserSlice = createSlice({
     },
     setLoginStatus: (
       state,
-      action: PayloadAction<"loading" | "unauthenticated" | "authenticated">,
+      action: PayloadAction<LoginStatus>,
     ) => {
       state.loginStatus = action.payload;
+      if (action.payload !== "authenticated") state.userInfo = null;
     },
   },
 });
