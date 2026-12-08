@@ -45,6 +45,7 @@ export function googleLoginError(error: unknown): string {
   if (isAxiosError(error)) {
     if (error.response?.status === 401) return "Your Google session expired. Please sign in again.";
     if (error.response?.status === 409) return "This email is already linked to another account.";
+    if (error.response?.status === 422) return "Use a Google account with a verified email address.";
     if (error.response?.status === 429) return "Too many sign-in attempts. Wait a moment and try again.";
     return "Couldn't start your app session. Check your connection and try again.";
   }

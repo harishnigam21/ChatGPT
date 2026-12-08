@@ -1,208 +1,134 @@
 import { randomUUID } from "node:crypto";
-import User from "../models/User";
-import { Request, Response } from "express";
-import { app } from "../utils/firebase";
+import type { Request, Response } from "express";
 import { getAuth } from "firebase-admin/auth";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
+import User from "../models/User";
+import { app } from "../utils/firebase";
 import { getServerError } from "../utils/serverError";
-import { AuthRequest } from "../types/AuthRequest";
-import cloudinary from "../utils/cloudinary";
-import redisConnect from "../config/connect";
+import type { AuthRequest } from "../types/AuthRequest";
 import { writeSessionCookies } from "../utils/sessionCookies";
+import { profileFields, publicProfile } from "../utils/publicProfile";
 
-export const LogIn = async (req: Request, res: Response) => {
+function googleAvatar(value: unknown) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    const googleHost = url.hostname === "googleusercontent.com" ||
+      url.hostname.endsWith(".googleusercontent.com");
+    return url.protocol === "https:" && googleHost && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function issueSession(res: Response, user: ReturnType<typeof publicProfile>, status: number) {
+  const sessionId = randomUUID();
+  const accessToken = jwt.sign(
+    { id: user._id, sessionId },
+    process.env.ACCESS_TOKEN_KEY as string,
+    { expiresIn: "1d" },
+  );
+  const refreshToken = jwt.sign(
+    { id: user._id },
+    process.env.REFRESH_TOKEN_KEY as string,
+    { expiresIn: "7d", jwtid: randomUUID() },
+  );
+  const updated = await User.updateOne(
+    { _id: user._id },
+    {
+      $set: { refreshToken, sessionId },
+      $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
+    },
+  );
+  if (!updated.matchedCount) return res.status(401).json({ message: "Account no longer exists" });
+
+  writeSessionCookies(res, accessToken, refreshToken);
+  return res.status(status).json({ data: user });
+}
+
+async function loginWithGoogle(token: string, res: Response) {
+  const decoded = await getAuth(app).verifyIdToken(token);
+  if (decoded.firebase?.sign_in_provider !== "google.com") {
+    return res.status(401).json({ message: "A Google sign-in token is required" });
+  }
+
+  const currentUser = await User.findOne({ fid: decoded.uid }).select(profileFields).lean();
+  if (currentUser) return issueSession(res, publicProfile(currentUser), 200);
+
+  const email = typeof decoded.email === "string" ? decoded.email.trim().toLowerCase() : "";
+  if (!email || decoded.email_verified !== true) {
+    return res.status(422).json({ message: "A verified Google email is required to create an account" });
+  }
+
+  await User.init();
+  const sameEmail = await User.findOne({ email })
+    .collation({ locale: "en", strength: 2 })
+    .select(profileFields).lean();
+  if (sameEmail) {
+    if (sameEmail.fid === decoded.uid) return issueSession(res, publicProfile(sameEmail), 200);
+    return res.status(409).json({ message: "This email is already linked to another account" });
+  }
+
+  const name = typeof decoded.name === "string" ? decoded.name.trim() : "";
+  const [firstName = "User", ...lastName] = name ? name.split(/\s+/) : [];
+  try {
+    const result = await User.findOneAndUpdate(
+      { fid: decoded.uid },
+      {
+        $setOnInsert: {
+          email,
+          firstName,
+          lastName: lastName.join(" "),
+          pic: googleAvatar(decoded.picture),
+        },
+      },
+      { upsert: true, returnDocument: "after", includeResultMetadata: true, runValidators: true },
+    ).select(profileFields);
+    if (!result.value) throw new Error("Could not create Firebase user");
+    return issueSession(res, publicProfile(result.value), result.lastErrorObject?.updatedExisting ? 200 : 201);
+  } catch (error) {
+    if ((error as { code?: number } | null)?.code !== 11000) throw error;
+
+    // A competing signup can win the unique UID or email constraint.
+    const account = await User.findOne({ fid: decoded.uid }).select(profileFields).lean();
+    if (account) return issueSession(res, publicProfile(account), 200);
+    return res.status(409).json({ message: "This email is already linked to another account" });
+  }
+}
+
+export async function LogIn(req: Request, res: Response) {
   res.set("Cache-Control", "no-store");
   if (req.get("X-Session-Request") !== "1") {
     return res.status(403).json({ message: "Invalid sign-in request" });
   }
 
-  const { token, email } = req.body ?? {};
+  const { token, email, password } = req.body ?? {};
   try {
-    if (!token && !email) {
-      return res.status(400).json({ message: "Invalid Login" });
+    if (typeof token === "string" && token) return await loginWithGoogle(token, res);
+    if (typeof email !== "string" || !email.trim() || typeof password !== "string") {
+      return res.status(400).json({ message: "Invalid login request" });
     }
-    if (token) {
-      const decoded = await getAuth(app).verifyIdToken(token);
-      const ExistingUser = await User.findOne({ fid: decoded.uid });
-      if (!ExistingUser) {
-        const name = decoded.name;
-        const splitName = name.split(" ");
-        const firstname = splitName[0];
-        const lastname = splitName.slice(1).join(" ");
 
-        const newUser = new User({
-          fid: decoded.uid,
-          firstName: firstname,
-          lastName: lastname || "",
-          email: decoded.email,
-          pic: decoded.picture,
-        });
-
-        const sessionId = randomUUID();
-        const access_token = jwt.sign(
-          { id: newUser._id, sessionId },
-          process.env.ACCESS_TOKEN_KEY as string,
-          { expiresIn: "1d" },
-        );
-        const refresh_token = jwt.sign(
-          { id: newUser._id },
-          process.env.REFRESH_TOKEN_KEY as string,
-          { expiresIn: "7d", jwtid: randomUUID() },
-        );
-        if (decoded.picture) {
-          const upload = await cloudinary.uploader.upload(decoded.picture, {
-            folder: `${process.env.CLOUDINARY_ROOT}/profile/${newUser._id}/pic`,
-            resource_type: "image",
-          });
-          newUser.pic = upload.secure_url;
-        }
-        newUser.refreshToken = refresh_token;
-        newUser.sessionId = sessionId;
-        await newUser.save();
-        writeSessionCookies(res, access_token, refresh_token);
-        const eUser = {
-          _id: newUser._id,
-          firstName: newUser.firstName,
-          lastName: newUser.lastName,
-          pic: newUser.pic,
-          gender: newUser.gender,
-          dob: newUser.dob,
-          email: newUser.email,
-        };
-        await redisConnect.set(
-          `userInfo-${newUser._id}`,
-          JSON.stringify(eUser),
-          "EX",
-          7 * 24 * 60 * 60,
-        );
-
-        return res.status(201).json({
-          data: eUser,
-        });
-      }
-      const sessionId = randomUUID();
-      const access_token = jwt.sign(
-        { id: ExistingUser._id, sessionId },
-        process.env.ACCESS_TOKEN_KEY as string,
-        { expiresIn: "1d" },
-      );
-      const refresh_token = jwt.sign(
-        { id: ExistingUser._id },
-        process.env.REFRESH_TOKEN_KEY as string,
-        { expiresIn: "7d", jwtid: randomUUID() },
-      );
-      const updateRefreshToken = await User.findByIdAndUpdate(
-        ExistingUser._id,
-        {
-          $set: { refreshToken: refresh_token, sessionId },
-          $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
-        },
-        { returnDocument: "after", runValidators: true },
-      );
-      if (!updateRefreshToken) {
-        throw new Error("Failed to update refresh token");
-      }
-      const eUser = {
-        _id: updateRefreshToken._id,
-        firstName: updateRefreshToken.firstName,
-        lastName: updateRefreshToken.lastName,
-        pic: updateRefreshToken.pic,
-        gender: updateRefreshToken.gender,
-        dob: updateRefreshToken.dob,
-        email: updateRefreshToken.email,
-      };
-      await redisConnect.set(
-        `userInfo-${updateRefreshToken._id}`,
-        JSON.stringify(eUser),
-        "EX",
-        7 * 24 * 60 * 60,
-      );
-      writeSessionCookies(res, access_token, refresh_token);
-      return res.status(200).json({
-        data: eUser,
-      });
+    const user = await User.findOne({ email: email.trim() }).select("+password").lean();
+    if (!user) return res.status(404).json({ message: "You are not registered yet" });
+    if (!user.password) return res.status(400).json({ message: "Use your original sign-in method" });
+    if (!(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({ message: "Incorrect password" });
     }
-    const ExistingUser = await User.findOne({ email })
-      .select("+password +_id")
-      .lean();
-
-    if (!ExistingUser) {
-      console.error("Non-Registered User trying to login : ", email);
-      return res.status(404).json({ message: "You are not registered yet !" });
-    }
-    if (ExistingUser && !ExistingUser.password) {
-      return res
-        .status(400)
-        .json({ message: "Please use direct login or register yourself" });
-    }
-    const comparePassword = await bcrypt.compare(
-      req.body.password,
-      ExistingUser.password!,
-    );
-    if (!comparePassword) {
-      console.error("Incorrect password received from : ", ExistingUser.email);
-      return res
-        .status(401)
-        .json({ message: "Incorrect Password, Please try again" });
-    }
-    const sessionId = randomUUID();
-    const access_token = jwt.sign(
-      { id: ExistingUser._id, sessionId },
-      process.env.ACCESS_TOKEN_KEY as string,
-      { expiresIn: "1d" },
-    );
-    const refresh_token = jwt.sign(
-      { id: ExistingUser._id },
-      process.env.REFRESH_TOKEN_KEY as string,
-      { expiresIn: "7d", jwtid: randomUUID() },
-    );
-    const updateRefreshToken = await User.findByIdAndUpdate(
-      ExistingUser._id,
-      {
-        $set: { refreshToken: refresh_token, sessionId },
-        $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
-      },
-      { returnDocument: "after", runValidators: true },
-    );
-    if (!updateRefreshToken) {
-      throw new Error("Failed to update refresh token");
-    }
-    const eUser = {
-      _id: updateRefreshToken._id,
-      firstName: updateRefreshToken.firstName,
-      lastName: updateRefreshToken.lastName,
-      pic: updateRefreshToken.pic,
-      gender: updateRefreshToken.gender,
-      dob: updateRefreshToken.dob,
-      email: updateRefreshToken.email,
-    };
-    await redisConnect.set(
-      `userInfo-${updateRefreshToken._id}`,
-      JSON.stringify(eUser),
-      "EX",
-      7 * 24 * 60 * 60,
-    );
-    writeSessionCookies(res, access_token, refresh_token);
-    console.log("Successfully Verified User : ", ExistingUser.email);
-    return res.status(200).json({
-      message: "Successfully Verified User",
-      data: eUser,
-    });
+    return await issueSession(res, publicProfile(user), 200);
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
-    if (
-      code === "auth/argument-error" ||
-      code === "auth/invalid-id-token" ||
-      code === "auth/id-token-expired" ||
-      code === "auth/id-token-revoked"
-    ) {
+    if (["auth/argument-error", "auth/invalid-id-token", "auth/id-token-expired", "auth/id-token-revoked"].includes(code ?? "")) {
       return res.status(401).json({ message: "Google credentials are invalid or expired" });
     }
-    getServerError(res, error, "LogIn controller");
+    return getServerError(res, error, "LogIn controller");
   }
-};
+}
 
-export const getUser = async (req: AuthRequest, res: Response) => {
+export async function getUser(req: AuthRequest, res: Response) {
+  res.set("Cache-Control", "no-store");
   return res.status(200).json({ data: req.user });
-};
+}

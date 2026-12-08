@@ -56,4 +56,8 @@ const UserSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+UserSchema.index({ fid: 1 }, {
+  unique: true,
+  partialFilterExpression: { fid: { $type: "string" } },
+});
 export default mongoose.model("user", UserSchema);

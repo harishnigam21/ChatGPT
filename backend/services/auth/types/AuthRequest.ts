@@ -7,6 +7,7 @@ export type AuthUser = {
   gender: "male" | "female" | "other";
   dob: string;
   fid: string | null;
+  pic?: string | null;
 };
 export interface AuthRequest<
   P = any,

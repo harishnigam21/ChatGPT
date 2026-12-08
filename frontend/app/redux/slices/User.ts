@@ -4,7 +4,7 @@ export interface User {
   _id: string;
   firstName: string;
   middleName?: string;
-  lastName: string;
+  lastName: string | null;
   pic: string | null;
   gender?: string;
   dob?: string;
