@@ -44,6 +44,8 @@ const UserSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    previousRefreshToken: { type: String, select: false },
+    previousRefreshUntil: { type: Date, select: false },
     refreshToken: {
       type: String,
       select: false,

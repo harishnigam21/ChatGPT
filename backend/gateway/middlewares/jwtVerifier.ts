@@ -7,7 +7,11 @@ const jwtVerifier = (
   next: NextFunction,
 ) => {
   try {
-    const header = req.headers.authorization;
+    const cookieToken: unknown = req.cookies.actk;
+    const header = req.headers.authorization ??
+      (req.get("X-Session-Request") === "1" && typeof cookieToken === "string"
+        ? `Bearer ${cookieToken}`
+        : undefined);
 
     if (!header) {
       return res.status(401).json({
@@ -33,7 +37,7 @@ const jwtVerifier = (
       process.env.ACCESS_TOKEN_KEY as string,
     );
 
-    console.log("Gateway: JWT verified successfully");
+    req.headers.authorization = header;
 
     next();
   } catch (err) {

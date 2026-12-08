@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import User from "../models/User";
 import { Request, Response } from "express";
 import { app } from "../utils/firebase";
@@ -8,7 +9,6 @@ import { getServerError } from "../utils/serverError";
 import { AuthRequest } from "../types/AuthRequest";
 import cloudinary from "../utils/cloudinary";
 import redisConnect from "../config/connect";
-import { env } from "node:process";
 const in_production = process.env.IN_PRODUCTION === "true";
 
 export const LogIn = async (req: Request, res: Response) => {
@@ -42,7 +42,7 @@ export const LogIn = async (req: Request, res: Response) => {
         const refresh_token = jwt.sign(
           { id: newUser._id },
           process.env.REFRESH_TOKEN_KEY as string,
-          { expiresIn: "7d" },
+          { expiresIn: "7d", jwtid: randomUUID() },
         );
         if (decoded.picture) {
           const upload = await cloudinary.uploader.upload(decoded.picture, {
@@ -85,7 +85,6 @@ export const LogIn = async (req: Request, res: Response) => {
 
         return res.status(201).json({
           data: eUser,
-          actk: access_token,
         });
       }
       const access_token = jwt.sign(
@@ -96,12 +95,13 @@ export const LogIn = async (req: Request, res: Response) => {
       const refresh_token = jwt.sign(
         { id: ExistingUser._id },
         process.env.REFRESH_TOKEN_KEY as string,
-        { expiresIn: "7d" },
+        { expiresIn: "7d", jwtid: randomUUID() },
       );
       const updateRefreshToken = await User.findByIdAndUpdate(
         ExistingUser._id,
         {
           $set: { refreshToken: refresh_token },
+          $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
         },
         { returnDocument: "after", runValidators: true },
       );
@@ -139,7 +139,6 @@ export const LogIn = async (req: Request, res: Response) => {
       });
       return res.status(200).json({
         data: eUser,
-        actk: access_token,
       });
     }
     const ExistingUser = await User.findOne({ email })
@@ -173,12 +172,13 @@ export const LogIn = async (req: Request, res: Response) => {
     const refresh_token = jwt.sign(
       { id: ExistingUser._id },
       process.env.REFRESH_TOKEN_KEY as string,
-      { expiresIn: "7d" },
+      { expiresIn: "7d", jwtid: randomUUID() },
     );
     const updateRefreshToken = await User.findByIdAndUpdate(
       ExistingUser._id,
       {
         $set: { refreshToken: refresh_token },
+        $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
       },
       { returnDocument: "after", runValidators: true },
     );
@@ -217,7 +217,6 @@ export const LogIn = async (req: Request, res: Response) => {
     console.log("Successfully Verified User : ", ExistingUser.email);
     return res.status(200).json({
       message: "Successfully Verified User",
-      actk: access_token,
       data: eUser,
     });
   } catch (error) {

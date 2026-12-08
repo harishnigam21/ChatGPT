@@ -4,8 +4,20 @@ import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useDispatch } from "react-redux";
 import { AppDispatch } from "@/app/redux/store";
-import { setLoginStatus, setUser } from "@/app/redux/slices/User";
+import { setLoginStatus } from "@/app/redux/slices/User";
 import { loginSwitch } from "@/app/redux/slices/Popup";
+
+let pendingRefresh: Promise<Response> | undefined;
+
+function refreshSession() {
+  pendingRefresh ??= fetch("/api/auth/refresh", {
+    method: "POST",
+    headers: { "X-Session-Refresh": "1" },
+  }).finally(() => {
+    pendingRefresh = undefined;
+  });
+  return pendingRefresh;
+}
 
 export type ApiResponse<T> = {
   success: boolean;
@@ -34,7 +46,6 @@ const useApi = <T = unknown>() => {
   const handleGlobalStatus = useCallback(
     (statusCode: number) => {
       if (statusCode === 401) {
-        localStorage.removeItem("actk");
         dispatch(setLoginStatus("unauthenticated"));
         dispatch(loginSwitch(true));
       }
@@ -55,13 +66,11 @@ const useApi = <T = unknown>() => {
       setError(null);
       setStatus(null);
 
-      const updateUrl = `${process.env.NEXT_PUBLIC_BACKEND_URL}/${url}`;
+      const updateUrl = `/${url}`;
 
       const makeRequest = async () => {
         const headers: Record<string, string> = {
-          Authorization: localStorage.getItem("actk")
-            ? `Bearer ${localStorage.getItem("actk")}`
-            : "",
+          "X-Session-Request": "1",
           ...customHeaders,
         };
 
@@ -91,24 +100,20 @@ const useApi = <T = unknown>() => {
         }
         if (
           response.status === 401 &&
-          modResponse.issue == "token expired" &&
+          ["token expired", "invalid token", "not authenticated", "token not active"].includes(modResponse.issue) &&
           retry
         ) {
           try {
-            const refreshRes = await fetch(
-              `${process.env.NEXT_PUBLIC_BACKEND_URL}/api/refresh`,
-              {
-                method: "GET",
-                credentials: "include",
-              },
-            );
-
-            if (!refreshRes.ok) throw new Error("Refresh failed");
-
-            const refreshData = await refreshRes.json();
-            localStorage.setItem("actk", refreshData.actk);
-            dispatch(setUser(refreshData.data));
-            dispatch(setLoginStatus("authenticated"));
+            const refreshRes = await refreshSession();
+            if (!refreshRes.ok) {
+              if (refreshRes.status === 401) handleGlobalStatus(401);
+              return {
+                success: false,
+                data: null,
+                status: refreshRes.status,
+                error: refreshRes.status === 401 ? "Session expired" : "Session refresh unavailable",
+              };
+            }
             return await sendRequest(
               url,
               method,
@@ -119,15 +124,11 @@ const useApi = <T = unknown>() => {
             );
           } catch (err) {
             console.error(err);
-            localStorage.removeItem("actk");
-            dispatch(setLoginStatus("unauthenticated"));
-            dispatch(loginSwitch(true));
-
             return {
               success: false,
               data: null,
-              status: 403,
-              error: "Session expired",
+              status: 503,
+              error: "Session refresh unavailable",
             };
           }
         }

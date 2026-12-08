@@ -33,7 +33,7 @@ export default function LoginPopup() {
                   dispatch(setLoginStatus("unauthenticated"));
                   return;
                 }
-                if (userData.actk) localStorage.setItem("actk", userData.actk);
+                localStorage.removeItem("actk");
                 dispatch(setUser(userData.data));
                 dispatch(setLoginStatus("authenticated"));
                 dispatch(loginSwitch(false));
