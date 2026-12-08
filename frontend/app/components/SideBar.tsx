@@ -22,7 +22,7 @@ import { startNewChat } from "../redux/slices/Chat";
 import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
 import toast from "react-hot-toast";
-import { auth } from "@/utils/firebase";
+import { getFirebaseAuth } from "@/utils/firebase";
 import { signOutEventKey } from "../redux/provider";
 import Recent from "./Recent";
 import Pinned from "./Pinned";
@@ -59,7 +59,7 @@ export default function SideBar() {
     }
 
     try {
-      await signOut(auth);
+      await signOut(getFirebaseAuth());
     } catch (error) {
       console.error("Firebase sign-out failed", error);
     } finally {

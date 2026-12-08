@@ -16,6 +16,22 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Google sign-in
+
+Set `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`,
+`NEXT_PUBLIC_FIREBASE_PROJECT_ID` and `NEXT_PUBLIC_FIREBASE_APP_ID` from the
+Firebase web app configuration. For Docker Compose, set these in the Compose
+environment before building the frontend. Enable Google sign-in and authorize
+each frontend hostname in the Firebase project.
+
+The auth service uses Application Default Credentials and requires
+`FIREBASE_PROJECT_ID` to match the web app. For local development, set
+`GOOGLE_APPLICATION_CREDENTIALS` to the credential file path. The bundled
+Compose setup mounts a read-only credential file at runtime. Set
+`FIREBASE_ADMIN_CREDENTIALS_FILE` to override the default
+`backend/services/auth/serviceAccountKey.json` location. Keep Admin credentials
+out of tracked files, frontend environment variables, and container build contexts.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

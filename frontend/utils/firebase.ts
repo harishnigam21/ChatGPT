@@ -1,13 +1,16 @@
-import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: "aibot-9a106.firebaseapp.com",
-  projectId: "aibot-9a106",
-  storageBucket: "aibot-9a106.firebasestorage.app",
-  messagingSenderId: "272163835988",
-  appId: "1:272163835988:web:4c390c5e5504771a275dc1",
-};
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
+import { getApp, getApps, initializeApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+
+export function getFirebaseAuth() {
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim();
+  const authDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim();
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim();
+  if (!apiKey || !authDomain || !projectId) {
+    throw new Error("Google sign-in is not configured for this environment.");
+  }
+
+  const app = getApps().length
+    ? getApp()
+    : initializeApp({ apiKey, authDomain, projectId, appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID });
+  return getAuth(app);
+}

@@ -190,6 +190,15 @@ export const LogIn = async (req: Request, res: Response) => {
       data: eUser,
     });
   } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (
+      code === "auth/argument-error" ||
+      code === "auth/invalid-id-token" ||
+      code === "auth/id-token-expired" ||
+      code === "auth/id-token-revoked"
+    ) {
+      return res.status(401).json({ message: "Google credentials are invalid or expired" });
+    }
     getServerError(res, error, "LogIn controller");
   }
 };

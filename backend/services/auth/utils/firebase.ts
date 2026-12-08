@@ -1,10 +1,16 @@
-import { cert, initializeApp } from "firebase-admin";
-import serviceAccount from "../serviceAccountKey.json";
+import { accessSync } from "node:fs";
+import { applicationDefault, initializeApp } from "firebase-admin/app";
 
-export const app = initializeApp({
-  credential: cert({
-    projectId: serviceAccount.project_id,
-    clientEmail: serviceAccount.client_email,
-    privateKey: serviceAccount.private_key.replace(/\\n/g, "\n"),
-  }),
-});
+const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+if (!projectId) throw new Error("FIREBASE_PROJECT_ID is required");
+
+const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+if (credentialsPath) {
+  try {
+    accessSync(credentialsPath);
+  } catch {
+    throw new Error("GOOGLE_APPLICATION_CREDENTIALS must point to a readable credential file");
+  }
+}
+
+export const app = initializeApp({ projectId, credential: applicationDefault() });
