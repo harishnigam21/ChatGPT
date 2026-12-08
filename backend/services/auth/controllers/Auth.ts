@@ -34,8 +34,9 @@ export const LogIn = async (req: Request, res: Response) => {
           pic: decoded.picture,
         });
 
+        const sessionId = randomUUID();
         const access_token = jwt.sign(
-          { id: newUser._id },
+          { id: newUser._id, sessionId },
           process.env.ACCESS_TOKEN_KEY as string,
           { expiresIn: "1d" },
         );
@@ -52,6 +53,7 @@ export const LogIn = async (req: Request, res: Response) => {
           newUser.pic = upload.secure_url;
         }
         newUser.refreshToken = refresh_token;
+        newUser.sessionId = sessionId;
         await newUser.save();
         res.cookie("actk", access_token, {
           httpOnly: true,
@@ -87,8 +89,9 @@ export const LogIn = async (req: Request, res: Response) => {
           data: eUser,
         });
       }
+      const sessionId = randomUUID();
       const access_token = jwt.sign(
-        { id: ExistingUser._id },
+        { id: ExistingUser._id, sessionId },
         process.env.ACCESS_TOKEN_KEY as string,
         { expiresIn: "1d" },
       );
@@ -100,7 +103,7 @@ export const LogIn = async (req: Request, res: Response) => {
       const updateRefreshToken = await User.findByIdAndUpdate(
         ExistingUser._id,
         {
-          $set: { refreshToken: refresh_token },
+          $set: { refreshToken: refresh_token, sessionId },
           $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
         },
         { returnDocument: "after", runValidators: true },
@@ -164,8 +167,9 @@ export const LogIn = async (req: Request, res: Response) => {
         .status(401)
         .json({ message: "Incorrect Password, Please try again" });
     }
+    const sessionId = randomUUID();
     const access_token = jwt.sign(
-      { id: ExistingUser._id },
+      { id: ExistingUser._id, sessionId },
       process.env.ACCESS_TOKEN_KEY as string,
       { expiresIn: "1d" },
     );
@@ -177,7 +181,7 @@ export const LogIn = async (req: Request, res: Response) => {
     const updateRefreshToken = await User.findByIdAndUpdate(
       ExistingUser._id,
       {
-        $set: { refreshToken: refresh_token },
+        $set: { refreshToken: refresh_token, sessionId },
         $unset: { previousRefreshToken: "", previousRefreshUntil: "" },
       },
       { returnDocument: "after", runValidators: true },

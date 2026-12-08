@@ -26,7 +26,18 @@ const jwtVerifier = async (
     const decoded = jwt.verify(
       token,
       process.env.ACCESS_TOKEN_KEY as string,
-    ) as { id: string };
+    ) as { id: string; sessionId?: string };
+    const activeSession = await User.exists({
+      _id: decoded.id,
+      sessionId: decoded.sessionId ?? { $exists: false },
+      refreshToken: { $exists: true, $nin: ["", null] },
+    });
+    if (!activeSession) {
+      return res.status(401).json({
+        message: "Session expired",
+        issue: "not authenticated",
+      });
+    }
     const getUser = await redisConnect.get(`userInfo-${decoded.id}`);
     if (!getUser) {
       const UserExist = await User.findById(decoded.id).lean();

@@ -22,11 +22,6 @@ app.use(
   jwtVerifier,
   eProxy(process.env.AUTH_SERVER as string, "/api/auth/user"),
 );
-app.use(
-  "/api/auth/logout",
-  jwtVerifier,
-  eProxy(process.env.AUTH_SERVER as string, "/api/auth/user"),
-);
 app.use("/api/auth", eProxy(process.env.AUTH_SERVER as string, "/api/auth"));
 
 //chat

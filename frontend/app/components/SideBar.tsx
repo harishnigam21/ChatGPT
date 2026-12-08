@@ -11,7 +11,7 @@ import {
   PenSquare,
   Search,
   Settings,
-  Store,
+  LogOut,
   Telescope,
 } from "lucide-react";
 import { VscLayoutSidebarLeftOff } from "react-icons/vsc";
@@ -22,11 +22,16 @@ import { useAppDispatch, useAppSelector } from "../redux/store";
 import { loginSwitch } from "../redux/slices/Popup";
 import { startNewChat } from "../redux/slices/Chat";
 import { useRouter } from "next/navigation";
+import { signOut } from "firebase/auth";
+import toast from "react-hot-toast";
+import { auth } from "@/utils/firebase";
+import { signOutEventKey } from "../redux/provider";
 import Recent from "./Recent";
 import Pinned from "./Pinned";
 import HorizontalBar from "./HorizontalBar";
 
 export default function SideBar() {
+  const [signingOut, setSigningOut] = useState(false);
   const [barStatus, setBarStatus] = useState<boolean>(true);
   const { userInfo, loginStatus } = useAppSelector((store) => store.user);
   const { recentChatLoading } = useAppSelector((store) => store.loadings);
@@ -41,6 +46,50 @@ export default function SideBar() {
       setBarStatus(true);
     }
   }, [screenSize]);
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "X-Session-Request": "1" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error("Sign-out failed");
+    } catch {
+      toast.error("Could not sign out. Please try again.");
+      setSigningOut(false);
+      return;
+    }
+
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error("Firebase sign-out failed", error);
+    } finally {
+      // A full navigation clears Redux, cached routes and in-flight UI state.
+      try {
+        localStorage.removeItem("actk");
+        localStorage.setItem(signOutEventKey, crypto.randomUUID());
+      } finally {
+        window.location.replace("/");
+      }
+    }
+  }
+
+  const signOutButton = (
+    <button
+      type="button"
+      aria-label={signingOut ? "Signing out" : "Sign out"}
+      aria-busy={signingOut}
+      disabled={signingOut}
+      onClick={() => void handleSignOut()}
+      className="flex items-center gap-2 rounded-lg p-2 text-sm hover:bg-bgsec disabled:opacity-50"
+    >
+      <LogOut size={18} aria-hidden="true" />
+      {barStatus && (signingOut ? "Signing out…" : "Sign out")}
+    </button>
+  );
+
   return (
     <section
       className={`flex flex-col ${barStatus ? "w-65" : "min-w-fit"} max-h-full ${screenSize.width < 580 && barStatus && "fixed left-0 top-0 h-full "} overflow-hidden bg-bgpri scrollbar-thin scrollbar-thumb-borderhl border-r border-border transition-all py-1 px-1`}
@@ -209,9 +258,7 @@ export default function SideBar() {
                       <small className="text-txpri/80">Free</small>
                     </div>
                   </div>
-                  <div className="cursor-pointer">
-                    <Store size={18} className="text-txpri/80" />
-                  </div>
+                  {signOutButton}
                 </div>
               ) : (
                 <div className="p-4 flex flex-col gap-2 border-t border-border">
@@ -233,6 +280,7 @@ export default function SideBar() {
             </div>
           ) : (
             <div>
+              {loginStatus === "authenticated" && signOutButton}
               {loginStatus == "authenticated" && userInfo && (
                 <div className="w-6 h-6 aspect-square text-[10px] font-thin rounded-full flex items-center justify-center bg-orange-500 overflow-hidden">
                   {userInfo.pic ? (

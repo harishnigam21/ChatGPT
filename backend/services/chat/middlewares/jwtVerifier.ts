@@ -32,14 +32,12 @@ const jwtVerifier = async (
       })
       .then((response) => {
         req.user = response.data.data;
-      })
-      .catch((error) => {
-        throw new Error(
-          `Chat jwtVerifier Error while fetching auth api - ${error}`,
-        );
       });
     next();
   } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.status === 401) {
+      return res.status(401).json(err.response.data);
+    }
     getServerError(res, err, "Chat JwtVerifier");
   }
 };

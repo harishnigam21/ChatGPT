@@ -1,9 +1,20 @@
 import { randomUUID } from "node:crypto";
-import type { Request, Response } from "express";
+import type { CookieOptions, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { isValidObjectId } from "mongoose";
 import User from "../models/User";
 import { getServerError } from "../utils/serverError";
+
+function sessionCookieOptions(): CookieOptions {
+  const secure = process.env.IN_PRODUCTION === "true";
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "none" : "lax",
+    domain: process.env.TOP_DOMAIN,
+    path: "/",
+  };
+}
 
 export async function refreshSession(req: Request, res: Response) {
   res.set("Cache-Control", "no-store");
@@ -45,33 +56,25 @@ export async function refreshSession(req: Request, res: Response) {
         },
       },
       { returnDocument: "after" },
-    ).select("+refreshToken");
+    ).select("+refreshToken +sessionId");
 
     // Concurrent requests can reuse the result of the same rotation briefly.
     const session = rotated ?? await User.findOne({
       _id: decoded.id,
       previousRefreshToken: credential,
       previousRefreshUntil: { $gt: now },
-    }).select("+refreshToken");
+    }).select("+refreshToken +sessionId");
 
     if (!session?.refreshToken) {
       return res.status(401).json({ message: "Session expired" });
     }
 
     const accessToken = jwt.sign(
-      { id: decoded.id },
+      { id: decoded.id, sessionId: session.sessionId },
       process.env.ACCESS_TOKEN_KEY as string,
       { expiresIn: "1d" },
     );
-    const secure = process.env.IN_PRODUCTION === "true";
-    const cookieOptions = {
-      httpOnly: true,
-      secure,
-      sameSite: secure ? "none" as const : "lax" as const,
-      domain: process.env.TOP_DOMAIN,
-      path: "/",
-    };
-
+    const cookieOptions = sessionCookieOptions();
     res.cookie("actk", accessToken, { ...cookieOptions, maxAge: 86_400_000 });
     res.cookie("jwt", session.refreshToken, {
       ...cookieOptions,
@@ -83,5 +86,60 @@ export async function refreshSession(req: Request, res: Response) {
       return res.status(401).json({ message: "Session expired" });
     }
     return getServerError(res, error, "Session refresh");
+  }
+}
+
+function readLogoutCredential(value: unknown, secret: string | undefined) {
+  if (typeof value !== "string" || !secret) return null;
+
+  try {
+    const claims = jwt.verify(value, secret, {
+      algorithms: ["HS256"],
+      ignoreExpiration: true,
+    });
+    if (typeof claims !== "string" && typeof claims.id === "string" && isValidObjectId(claims.id)) {
+      return claims;
+    }
+    return null;
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError) return null;
+    throw error;
+  }
+}
+
+export async function logoutSession(req: Request, res: Response) {
+  res.set("Cache-Control", "no-store");
+  if (req.get("X-Session-Request") !== "1") {
+    return res.status(403).json({ message: "Invalid sign-out request" });
+  }
+
+  try {
+    const refresh = readLogoutCredential(req.cookies.jwt, process.env.REFRESH_TOKEN_KEY);
+    const access = readLogoutCredential(req.cookies.actk, process.env.ACCESS_TOKEN_KEY);
+    const matches = [];
+
+    if (refresh) {
+      matches.push(
+        { _id: refresh.id, refreshToken: req.cookies.jwt },
+        { _id: refresh.id, previousRefreshToken: req.cookies.jwt },
+      );
+    }
+    if (access && typeof access.sessionId === "string") {
+      matches.push({ _id: access.id, sessionId: access.sessionId });
+    }
+    if (matches.length > 0) {
+      await User.updateOne(
+        { $or: matches },
+        {
+          $set: { refreshToken: "" },
+          $unset: { sessionId: "", previousRefreshToken: "", previousRefreshUntil: "" },
+        },
+      );
+    }
+    res.clearCookie("actk", sessionCookieOptions());
+    res.clearCookie("jwt", sessionCookieOptions());
+    return res.status(204).end();
+  } catch (error) {
+    return getServerError(res, error, "Session logout");
   }
 }

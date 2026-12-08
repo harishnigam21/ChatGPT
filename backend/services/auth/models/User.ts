@@ -9,6 +9,7 @@ export interface IUser extends Document {
   pic: string | null;
   password: string;
   refreshToken: string;
+  sessionId?: string;
 }
 const UserSchema = new mongoose.Schema(
   {
@@ -44,6 +45,7 @@ const UserSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    sessionId: { type: String, select: false },
     previousRefreshToken: { type: String, select: false },
     previousRefreshUntil: { type: Date, select: false },
     refreshToken: {
