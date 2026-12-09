@@ -2,8 +2,8 @@ import { Response } from "express";
 import axios from "axios";
 import { graph } from "../graph/graph";
 import { AuthRequest } from "../types/AuthRequest";
-import { getServerError } from "../utils/serverError";
 import { getMemory } from "../config/memory";
+import { replyFailure } from "../utils/replyFailure";
 import type { AgentState } from "../graph/state";
 
 function visibleText(content: unknown): string {
@@ -35,7 +35,10 @@ export const Agent = async (req: AuthRequest, res: Response) => {
 
   const secret = process.env.AGENT_CHAT_WRITE_SECRET;
   if (!secret) {
-    return res.status(503).json({ message: "Agent message writes are unavailable" });
+    return res.status(503).json({
+      code: "chat_configuration", retryable: false,
+      message: "Chat is unavailable because message storage is not configured. Contact the app administrator.",
+    });
   }
 
   const id = chatId.toLowerCase();
@@ -52,6 +55,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     signal,
   });
 
+  let stage: "history" | "generation" | "saving" = "history";
   try {
     // Check ownership on every request, including when Redis has the history.
     const { data: previous } = await chat.get(`/turn/${id}/${requestId}`);
@@ -65,6 +69,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       const { data } = await chat.get(`/${id}`);
       return data.data.messages;
     });
+    stage = "generation";
     const generationStarted = performance.now();
     let result: Partial<AgentState> = {};
     const streamReply = req.get("Accept") === "application/x-ndjson";
@@ -97,6 +102,9 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       result = await graph.invoke({ prompt, history }, { signal });
     }
     signal.throwIfAborted();
+    const reply = visibleText(result.aiResponse);
+    if (!reply.trim()) throw new Error("The provider returned an empty reply");
+    stage = "saving";
     if (streamReply) res.write(JSON.stringify({ phase: "saving" }) + "\n");
     console.info("Agent generation", { durationMs: Math.round(performance.now() - generationStarted) });
 
@@ -104,29 +112,24 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       chatId: id,
       requestId,
       prompt,
-      response: visibleText(result.aiResponse),
+      response: reply,
       images: result.images,
     }, { headers: { "X-Agent-Write-Secret": secret } });
     if (streamReply) return res.end(JSON.stringify(turn) + "\n");
     return res.json(turn);
   } catch (error) {
     if (disconnect.signal.aborted) return;
+    const { status, code, message, retryable, upstreamStatus, upstreamCode } =
+      replyFailure(error, stage, deadline.aborted);
+    const requestId = req.get("X-Request-Id");
+    console.warn("Chat reply failed", { requestId, stage, code, status, upstreamStatus, upstreamCode });
     if (res.headersSent) {
-      const message = deadline.aborted ? "The reply timed out. Please retry." : "Could not finish the reply. Please retry.";
-      return res.end(JSON.stringify({ error: message }) + "\n");
+      return res.end(JSON.stringify({ error: message, code, status, retryable, requestId }) + "\n");
     }
-    if (deadline.aborted) return res.status(504).json({ message: "The reply timed out. Please retry." });
-    if (axios.isAxiosError(error)) {
-      const status = error.response?.status;
-      if (status === 404) return res.status(404).json({ message: "Chat not found" });
-      if (status === 401) {
-        return res.status(401).json({ message: "Session expired", issue: "not authenticated" });
-      }
-      if (status === 409) return res.status(409).json({ message: "This request ID already belongs to another prompt" });
-      console.error("Chat service request failed", { status, code: error.code });
-      return res.status(502).json({ message: "Chat service unavailable" });
-    }
-    return getServerError(res, error, "Agent");
+    return res.status(status).json({
+      message, code, retryable, requestId,
+      ...(status === 401 && { issue: "not authenticated" }),
+    });
   } finally {
     res.off("close", onClose);
   }

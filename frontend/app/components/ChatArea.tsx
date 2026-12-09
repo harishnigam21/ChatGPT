@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, CircleAlert, Square } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
@@ -14,6 +14,7 @@ import {
   setPendingTurn,
   setSelectChat,
   setTurnPhase,
+  startNewChat,
 } from "../redux/slices/Chat";
 import { loginSwitch } from "../redux/slices/Popup";
 import { usePathname, useRouter } from "next/navigation";
@@ -34,7 +35,9 @@ function routeChatId(pathname: string) {
 
 function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
-  const [failed, setFailed] = useState<SendAttempt | null>(null);
+  const [failure, setFailure] = useState<{ attempt: SendAttempt; message: string; code?: string; retryable: boolean; stopped: boolean } | null>(null);
+  const failed = failure?.attempt ?? null;
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
   const pending = useAppSelector((store) => store.chat.pendingTurn);
@@ -47,8 +50,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const [retryingSession, retrySession] = useTransition();
   const [openingChat, openChat] = useTransition();
   const signedOut = loginStatus === "unauthenticated" || loginStatus === "expired";
-  const retryable = failed?.userId === userInfo?._id && failed !== null &&
+  const showFailure = failed?.userId === userInfo?._id && failed !== null &&
     (failed.origin === pathname || routeChatId(pathname) === failed.chatId);
+  const inputTooLong = failure?.code === "ai_input_too_long";
   const sendDisable = !input.trim() || pending !== null || openingChat;
   const showingDraft = pathname === "/" && Boolean(pending?.origin === "/" || openingChat);
   const canStop = pending && (showingDraft || routeChatId(pathname) === pending.chatId);
@@ -91,9 +95,11 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     setPending();
     const controller = new AbortController();
     activeRequest.current = controller;
-    setFailed(null);
+    setFailure(null);
     setInput((draft) => draft.trim() === prompt ? "" : draft);
 
+    let canRetry = true;
+    let failureCode: string | undefined;
     try {
       if (!attempt.chatId) {
         const result = await sendRequest("api/chat/new", "POST", {
@@ -102,6 +108,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         }, undefined, true, true, AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
         const newChat = (result.data as Data<Chat> | null)?.data;
         if (!result.success || !newChat) {
+          canRetry = result.retryable !== false;
+          failureCode = result.code;
           throw new Error(result.error || "Could not create the chat.");
         }
         if (!isCurrent()) return;
@@ -126,6 +134,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       (phase) => dispatch(setTurnPhase({ requestId: attempt.requestId, phase })));
       const messages = (result.data as Data<Message[]> | null)?.data;
       if (!result.success || !messages?.length) {
+        canRetry = result.retryable !== false;
+        failureCode = result.code;
         throw new Error(result.error || "Could not send the message.");
       }
       if (isCurrent()) {
@@ -138,10 +148,15 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     } catch (error) {
       const currentUser = store.getState().user.userInfo;
       if (currentUser && currentUser._id !== attempt.userId) return;
-      setFailed({ ...attempt });
+      setFailure({
+        attempt: { ...attempt },
+        message: error instanceof Error ? error.message : "Could not send the message.",
+        code: failureCode,
+        retryable: canRetry,
+        stopped: controller.signal.aborted,
+      });
       if (belongsToCurrentView()) {
         setInput((draft) => draft || prompt);
-        if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "Could not send the message.");
       }
     } finally {
       if (isCurrent()) dispatch(setPendingTurn(null));
@@ -150,8 +165,16 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   }
 
   const sendDraft = () => void handleSendMessage(
-    retryable && input.trim() === failed.prompt ? failed : undefined,
+    showFailure && input.trim() === failed.prompt ? failed : undefined,
   );
+
+  function continueInNewChat(attempt: SendAttempt) {
+    setInput((draft) => draft.trim() ? draft : attempt.prompt);
+    setFailure(null);
+    dispatch(startNewChat());
+    router.push("/");
+    composerRef.current?.focus();
+  }
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -200,21 +223,42 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       )}
       <article className={`flex min-h-0 w-full flex-1 flex-col items-center gap-3 pb-4 sm:pb-6 ${pathname === "/" && !showingDraft ? "justify-center" : "justify-end"}`}>
         {showingDraft ? <MessageArea chat={openingChat ? selectedChat : null} draft /> : children}
-        {retryable && (
-          <button
-            type="button"
-            onClick={() => void handleSendMessage(failed)}
-            disabled={pending !== null}
-            className="rounded-lg border border-border px-3 py-1 text-sm disabled:opacity-50"
-          >
-            Retry message
-          </button>
+        {showFailure && failure && (
+          <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-borderhl bg-bgsec/75 px-3 py-2.5">
+              <div role={failure.stopped ? "status" : "alert"} className="flex min-w-0 gap-2 text-sm text-txsec">
+                <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <div>
+                  {inputTooLong && <p className="mb-1 font-medium text-txpri">
+                    {pathname === "/" ? "Your message is too long" : "This chat is too long for the AI to process"}
+                  </p>}
+                  <p>{inputTooLong
+                    ? pathname === "/"
+                      ? "Your draft is still here. Shorten it or split it into smaller messages."
+                      : "Your draft is still here. Edit it or carry it into a new chat. This conversation stays in your history."
+                    : failure.stopped ? "Reply stopped. Your draft is still here." : failure.message}</p>
+                </div>
+              </div>
+              {inputTooLong && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => composerRef.current?.focus()}
+                    className="rounded-lg border border-borderhl px-3 py-1 text-sm hover:bg-bgtri">Edit message</button>
+                  {pathname !== "/" && <button type="button" onClick={() => continueInNewChat(failed)}
+                    className="rounded-lg bg-pri px-3 py-1 text-sm text-white">Start new chat</button>}
+                </div>
+              )}
+              {failure.retryable && <button type="button" onClick={() => void handleSendMessage(failed)}
+                disabled={pending !== null} className="rounded-lg border border-borderhl px-3 py-1 text-sm hover:bg-bgtri disabled:opacity-50">
+                Retry message
+              </button>}
+            </div>
+          </div>
         )}
         {/* input area */}
         <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
           <div className="flex w-full flex-col rounded-3xl border border-border bg-bgsec p-2 shadow-lg focus-within:border-borderhl">
             <div className="flex items-end gap-2">
-              <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} />
+              <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} textareaRef={composerRef} />
               <div className="flex flex-nowrap self-end">
                 {canStop ? <button type="button" aria-label="Stop generating" title="Stop generating"
                   onClick={() => activeRequest.current?.abort()}
@@ -244,12 +288,13 @@ const TextArea = ({
   input,
   setInput,
   handleSendMessage,
+  textareaRef,
 }: {
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
   handleSendMessage: () => void;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
 }) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;

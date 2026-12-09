@@ -5,7 +5,7 @@ import { useDispatch } from "react-redux";
 import { type AppDispatch, useAppSelector } from "@/app/redux/store";
 import { setLoginStatus } from "@/app/redux/slices/User";
 import { loginSwitch } from "@/app/redux/slices/Popup";
-import { readReply } from "@/utils/readReply";
+import { readReply, ReplyStreamError } from "@/utils/readReply";
 
 let pendingRefresh: Promise<Response> | undefined;
 
@@ -25,6 +25,8 @@ export type ApiResponse<T> = {
   data: T | null;
   status: number;
   error?: string;
+  code?: string;
+  retryable?: boolean;
 };
 export type RequestFn<T = unknown> = (
   url: string,
@@ -152,6 +154,10 @@ const useApi = <T = unknown>() => {
             success: false,
             data: modResponse,
             status: response.status,
+            code: typeof modResponse?.code === "string" ? modResponse.code : undefined,
+            retryable: typeof modResponse?.retryable === "boolean"
+              ? modResponse.retryable
+              : response.status >= 500 || [401, 408, 429].includes(response.status),
             error: modResponse?.message ||
               (response.status === 429 ? "Too many requests. Wait a moment and try again." : "Request failed"),
           };
@@ -170,7 +176,8 @@ const useApi = <T = unknown>() => {
       } catch (err: unknown) {
         const timedOut = err instanceof DOMException && err.name === "TimeoutError";
         const cancelled = err instanceof DOMException && err.name === "AbortError";
-        const internalErrorStatus = timedOut ? 504 : cancelled ? 499 : 503;
+        const streamError = err instanceof ReplyStreamError ? err : null;
+        const internalErrorStatus = streamError?.status ?? (timedOut ? 504 : cancelled ? 499 : 503);
         setStatus(internalErrorStatus);
 
         const errorMessage = timedOut ? "The request timed out. Please retry."
@@ -189,6 +196,8 @@ const useApi = <T = unknown>() => {
           data: null,
           error: errorMessage,
           status: internalErrorStatus,
+          code: streamError?.code,
+          retryable: streamError?.retryable ?? true,
         };
       } finally {
         setLoading(false);

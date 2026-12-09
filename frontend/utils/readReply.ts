@@ -12,7 +12,14 @@ export async function readReply<T>(
   function readLine(line: string) {
     if (!line.trim()) return;
     const event = JSON.parse(line);
-    if (typeof event.error === "string") throw new Error(event.error);
+    if (typeof event.error === "string") {
+      throw new ReplyStreamError(
+        event.error,
+        typeof event.status === "number" ? event.status : undefined,
+        typeof event.code === "string" ? event.code : undefined,
+        event.retryable !== false,
+      );
+    }
     if (typeof event.delta === "string") onDelta?.(event.delta);
     if (event.phase === "thinking" || event.phase === "saving") onPhase?.(event.phase);
     if (Array.isArray(event.data)) result = event as T;
@@ -32,10 +39,27 @@ export async function readReply<T>(
       if (buffer.length > 2_000_000) throw new Error("The reply exceeded the response limit.");
     }
     readLine(buffer + decoder.decode());
-    if (!result) throw new Error("The reply was interrupted. Please retry.");
+    if (!result) throw new ReplyStreamError("The reply was interrupted. Please retry.", 502, "reply_interrupted");
     return result;
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
+  }
+}
+export class ReplyStreamError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly retryable: boolean;
+
+  constructor(
+    message: string,
+    status = 502,
+    code?: string,
+    retryable = true,
+  ) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.retryable = retryable;
   }
 }
