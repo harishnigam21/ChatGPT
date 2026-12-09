@@ -1,4 +1,29 @@
 @import "tailwindcss";
+
+.copy-target > .copy-tools > .copy-action {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.copy-target[data-copy-revealed="true"] > .copy-tools > .copy-action,
+.copy-target > .copy-tools > .copy-action:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .copy-target:hover > .copy-tools > .copy-action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-target > .copy-tools > .copy-action {
+    transition: none;
+  }
+}
 body {
   padding: 0;
   margin: 0;

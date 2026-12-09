@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LogOut, PanelLeftClose, PanelLeftOpen, PenSquare } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 import LogoDark from "../assets/svg/LogoDark";
 import { loginSwitch } from "../redux/slices/Popup";
@@ -23,9 +23,16 @@ export default function SideBar({ children }: { children: ReactNode }) {
 
   const mobileOpen = mobilePath === pathname;
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [mobileOpen]);
+
   function closeDrawer() {
     setMobilePath(null);
-    mobileToggle.current?.focus();
+    requestAnimationFrame(() => mobileToggle.current?.focus());
   }
 
   async function handleSignOut() {
@@ -60,25 +67,30 @@ export default function SideBar({ children }: { children: ReactNode }) {
     }
   }
 
-  const expanded = mobileOpen
-    ? desktopExpanded ? "block" : "block min-[580px]:hidden"
-    : desktopExpanded ? "hidden min-[580px]:block" : "hidden";
+  const contentVisible = mobileOpen || desktopExpanded;
 
   return (
-    <aside className={`relative h-full w-12 shrink-0 ${desktopExpanded ? "min-[580px]:w-65" : ""}`}
+    <aside className={`relative h-full w-0 shrink-0 ${desktopExpanded ? "min-[580px]:w-65" : "min-[580px]:w-12"}`}
       onKeyDown={(event) => { if (event.key === "Escape" && mobileOpen) closeDrawer(); }}>
+      <button ref={mobileToggle} type="button" aria-controls="chat-sidebar" aria-expanded={mobileOpen}
+        aria-label={mobileOpen ? "Close sidebar" : "Open sidebar"} onClick={() => setMobilePath(mobileOpen ? null : pathname)}
+        className={`fixed left-3 top-3 z-30 grid size-10 place-items-center rounded-xl border border-border bg-bgsec/90 text-txpri shadow-lg backdrop-blur min-[580px]:hidden ${mobileOpen ? "hidden" : ""}`}>
+        <span className="size-6"><LogoDark /></span>
+      </button>
       {mobileOpen && <button type="button" aria-label="Dismiss sidebar" onClick={closeDrawer}
-        className="fixed inset-0 z-30 bg-black/50 min-[580px]:hidden" />}
+        className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[1px] min-[580px]:hidden" />}
       <nav id="chat-sidebar" aria-label="Chat sidebar"
-        className={`flex h-full flex-col overflow-hidden border-r border-border bg-bgpri p-1 ${mobileOpen ? "absolute inset-y-0 left-0 z-40 w-65 max-w-[85vw] min-[580px]:static min-[580px]:w-full min-[580px]:max-w-none" : "w-full"}`}>
+        className={`h-full flex-col overflow-hidden border-r border-border bg-bgpri p-1 ${mobileOpen
+          ? "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[86vw] shadow-2xl min-[580px]:static min-[580px]:w-full min-[580px]:max-w-none min-[580px]:shadow-none"
+          : "hidden min-[580px]:flex w-full"}`}>
         <div className="mb-2 flex shrink-0 items-center justify-between p-2">
-          <div className={`size-6 shrink-0 ${expanded}`}><LogoDark /></div>
+          <div className={`size-6 shrink-0 ${contentVisible ? "block" : "hidden"}`}><LogoDark /></div>
           <button type="button" aria-controls="chat-sidebar" aria-expanded={desktopExpanded}
             aria-label={desktopExpanded ? "Collapse sidebar" : "Expand sidebar"}
             onClick={() => setDesktopExpanded(!desktopExpanded)} className="hidden rounded hover:bg-bgsec min-[580px]:block">
-            {desktopExpanded ? <PanelLeftClose size={22} /> : <PanelLeftOpen size={22} />}
+            {desktopExpanded ? <PanelLeftClose size={22} /> : <span className="block size-6"><LogoDark /></span>}
           </button>
-          <button ref={mobileToggle} type="button" aria-controls="chat-sidebar" aria-expanded={mobileOpen}
+          <button type="button" aria-controls="chat-sidebar" aria-expanded={mobileOpen}
             aria-label={mobileOpen ? "Close sidebar" : "Open sidebar"}
             onClick={() => setMobilePath(mobileOpen ? null : pathname)} className="rounded hover:bg-bgsec min-[580px]:hidden">
             {mobileOpen ? <PanelLeftClose size={22} /> : <PanelLeftOpen size={22} />}
@@ -86,24 +98,24 @@ export default function SideBar({ children }: { children: ReactNode }) {
         </div>
         <Link href="/" aria-label="New chat" onClick={() => { dispatch(startNewChat()); setMobilePath(null); }}
           className="flex shrink-0 items-center gap-2 rounded-lg p-2 hover:bg-bgsec">
-          <PenSquare size={18} className="shrink-0" /><span className={`text-sm ${expanded}`}>New chat</span>
+          <PenSquare size={18} className="shrink-0" /><span className={`text-sm ${contentVisible ? "inline" : "hidden"}`}>New chat</span>
         </Link>
-        <div className={`app-scrollbar app-scrollbar--stable min-h-0 flex-1 overflow-y-auto overscroll-y-contain ${expanded}`}>{loginStatus === "authenticated" && children}</div>
-        <div className="mt-auto border-t border-border p-1">
+        <div className={`app-scrollbar app-scrollbar--stable min-h-0 flex-1 overflow-y-auto overscroll-y-contain ${contentVisible ? "block" : "hidden"}`}>{loginStatus === "authenticated" && children}</div>
+        <div className="mt-auto border-t border-border p-1 py-3">
           {userInfo && loginStatus === "authenticated" ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 {userInfo.pic ? <ImagePreview src={userInfo.pic} alt="" className="size-6 shrink-0 rounded-full" />
                   : <span className="grid size-6 shrink-0 place-items-center rounded-full bg-bgsec text-xs">{userInfo.firstName[0]}</span>}
-                <span className={`truncate text-sm ${expanded}`}>{userInfo.firstName} {userInfo.lastName}</span>
+                <span className={`truncate text-sm ${contentVisible ? "inline" : "hidden"}`}>{userInfo.firstName} {userInfo.lastName}</span>
               </div>
-              <button type="button" aria-label="Sign out" aria-busy={signingOut} disabled={signingOut}
-                onClick={() => void handleSignOut()} className="flex items-center gap-2 rounded p-1.5 text-sm hover:bg-bgsec">
-                <LogOut size={16} /><span className={expanded}>Sign out</span>
+              <button type="button" aria-label={signingOut ? "Signing out" : "Sign out"} aria-busy={signingOut} disabled={signingOut}
+                onClick={() => void handleSignOut()} className="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
+                <LogOut size={16} aria-hidden="true" />
               </button>
             </div>
           ) : (loginStatus === "unauthenticated" || loginStatus === "expired") && (
-            <button type="button" className={`w-full rounded-lg p-2 text-sm hover:bg-bgsec ${expanded}`}
+            <button type="button" className={`w-full rounded-lg p-2 text-sm hover:bg-bgsec ${contentVisible ? "block" : "hidden"}`}
               onClick={() => { setMobilePath(null); dispatch(loginSwitch(true)); }}>Log in</button>
           )}
         </div>

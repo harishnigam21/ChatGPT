@@ -100,6 +100,18 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(tick);
   }, [countingDown]);
 
+  useEffect(() => {
+    function onEditMessage(event: Event) {
+      const content = (event as CustomEvent<unknown>).detail;
+      if (typeof content !== "string") return;
+      setInput(content);
+      setFailure(null);
+      requestAnimationFrame(() => composerRef.current?.focus());
+    }
+    window.addEventListener("chat-edit", onEditMessage);
+    return () => window.removeEventListener("chat-edit", onEditMessage);
+  }, []);
+
   function delayRetry(seconds: number) {
     cooldown.current = Math.max(cooldown.current, savedCooldown(), Date.now() + seconds * 1000);
     setRetryIn(remainingSeconds(cooldown.current));
@@ -283,7 +295,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )
       )}
-      <article className={`flex min-h-0 w-full flex-1 flex-col items-center gap-3 pb-4 sm:pb-6 ${pathname === "/" && !showLocalTranscript ? "justify-center" : "justify-end"}`}>
+      <article className={`flex min-h-0 w-full flex-1 flex-col items-center pb-4 sm:pb-6 ${pathname === "/" && !showLocalTranscript ? "justify-center" : "justify-end"}`}>
         {showLocalTranscript && <MessageArea chat={openingTranscript} draft />}
         <div className={showLocalTranscript ? "hidden" : "contents"}>{children}</div>
         {showFailure && failure && (
@@ -318,7 +330,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )}
         {/* input area */}
-        <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
+        <div className="w-full max-w-4xl shrink-0 px-4 sm:px-6">
           {retryIn > 0 && (!showFailure || !failure?.retryable) && (
             <p className="mb-2 px-2 text-xs text-txsec">AI request limit reached. You can send again in {retryIn}s.</p>
           )}

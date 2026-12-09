@@ -8,12 +8,13 @@ import { useAppDispatch, useAppSelector } from "../redux/store";
 import { prependMessages, type Chat } from "../redux/slices/Chat";
 import Message from "./Message";
 import ReplySkeleton from "./ReplySkeleton";
+import StreamingReply from "./StreamingReply";
 
 const phaseLabel = {
   creating: "Starting conversation",
   processing: "Preparing your request",
-  thinking: "Thinking",
-  saving: "Saving reply",
+  thinking: "Generating response",
+  saving: "Finishing response",
 };
 
 export default function MessageArea({ chat, draft = false }: { chat: Chat | null; draft?: boolean }) {
@@ -121,19 +122,16 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
           }
         }}
         className="app-scrollbar app-scrollbar--stable min-h-0 w-full flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-1 focus-visible:outline-inset focus-visible:outline-borderhl [overflow-anchor:none]">
-        <div ref={transcript} className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end gap-5 px-4 py-5 sm:px-6">
+        <div ref={transcript} className="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-end gap-5 px-4 py-5 sm:px-6">
           {chat?.nextCursor && <button type="button" onClick={() => void loadOlder()} disabled={loading}
             aria-busy={loading} className="h-8 self-center rounded border border-border px-3 text-sm">
             {loading ? <span className="block h-4 w-28 rounded bg-current opacity-15 motion-safe:animate-pulse" aria-label="Loading older messages" /> : failed ? "Retry older messages" : "Load older messages"}
           </button>}
           {chat?.messages.map((msg) => <Message msg={msg} key={msg._id} />)}
           {pending && <>
-            <p className="max-w-[90%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-pri px-4 py-2.5 text-sm">{pending.prompt}</p>
+            <p className="w-fit max-w-[90%] self-end whitespace-pre-wrap wrap-break-word rounded-3xl bg-pri px-5 py-3 text-sm leading-6">{pending.prompt}</p>
             {pending.reply
-              ? <div className="space-y-2 whitespace-pre-wrap break-words px-3 py-2 text-sm">
-                  {pending.reply}
-                  {pending.phase === "saving" && <p role="status" className="text-xs text-txsec">Saving reply…</p>}
-                </div>
+              ? <StreamingReply reply={pending.reply} phase={pending.phase} />
               : <ReplySkeleton label={phaseLabel[pending.phase]} />}
           </>}
         </div>
