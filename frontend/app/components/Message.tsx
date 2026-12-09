@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { isValidElement, memo, useEffect, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, Globe2, Pencil, RotateCcw } from "lucide-react";
+import { ExternalLink, FileText, Globe2, ImageIcon, Paperclip, Pencil, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatAttachment, ChatSource, Message as ChatMessage } from "../redux/slices/Chat";
@@ -84,21 +84,28 @@ function SourceList({ sources }: { sources: ChatSource[] }) {
   );
 }
 
-function AttachmentList({ chatId, attachments }: { chatId: string; attachments: ChatAttachment[] }) {
+function attachmentSize(bytes: number | undefined) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "File";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function AttachmentList({ chatId, attachments, onPreview, flushImages = false }: { chatId: string; attachments: ChatAttachment[]; onPreview: (url: string) => void; flushImages?: boolean }) {
   if (!attachments.length) return null;
-  return <div className="mb-3 flex flex-wrap gap-2" aria-label="Attachments">
+  return <div className={`flex flex-wrap ${flushImages ? "mb-0 gap-1" : "mb-3 gap-2"}`} aria-label={`${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`}>
     {attachments.map((attachment) => attachment.kind === "image"
-      ? <AttachmentImage key={attachment.attachmentId} chatId={chatId} attachment={attachment} />
+      ? <AttachmentImage key={attachment.attachmentId} chatId={chatId} attachment={attachment} onPreview={onPreview} flush={flushImages} />
       : <span key={attachment.attachmentId}
-        className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-bgsec/60 px-3 py-2 text-xs text-txsec">
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-bgpri text-txpri"><PaperclipIcon mimeType={attachment.mimeType} /></span>
+        className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/15 bg-black/15 px-3 py-2 text-xs text-txsec">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-bgsec text-txpri"><PaperclipIcon mimeType={attachment.mimeType} /></span>
         <span className="min-w-0"><span className="block max-w-56 truncate text-txpri">{attachment.name}</span>
-          <span>{attachment.pageCount ? `${attachment.pageCount} pages` : "Document"}</span></span>
+          <span>{attachment.pageCount ? `${attachment.pageCount} pages` : "Document"} · {attachmentSize(attachment.size)}</span></span>
       </span>)}
   </div>;
 }
 
-function AttachmentImage({ chatId, attachment }: { chatId: string; attachment: ChatAttachment }) {
+function AttachmentImage({ chatId, attachment, onPreview, flush = false }: { chatId: string; attachment: ChatAttachment; onPreview: (url: string) => void; flush?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!chatId) return;
@@ -112,15 +119,20 @@ function AttachmentImage({ chatId, attachment }: { chatId: string; attachment: C
     }).catch(() => undefined);
     return () => controller.abort();
   }, [attachment.attachmentId, chatId]);
-  return <span className="flex w-44 flex-col gap-1 rounded-xl border border-border bg-bgsec/60 p-1.5">
-    {url ? <ImagePreview src={url} alt={attachment.name} className="aspect-video rounded-lg" />
-      : <span aria-label="Loading image attachment" role="status" className="aspect-video rounded-lg bg-white/10 motion-safe:animate-pulse" />}
-    <span className="truncate px-1 text-xs text-txsec">{attachment.name}</span>
-  </span>;
+  return <button type="button" disabled={!url} onClick={() => { if (url) onPreview(url); }}
+    aria-label={`Open ${attachment.name}`} className={`group flex w-52 flex-col text-left transition-colors disabled:cursor-wait ${flush
+      ? "gap-0 rounded-none border-0 bg-transparent p-0"
+      : "gap-1 rounded-xl border border-white/15 bg-black/15 p-1.5 hover:border-white/35"}`}>
+    {url ? <ImagePreview src={url} alt={attachment.name} className={`aspect-[4/3] ${flush ? "rounded-none" : "rounded-lg"}`} />
+      : <span aria-label="Loading image attachment" role="status" className={`aspect-[4/3] bg-white/10 motion-safe:animate-pulse ${flush ? "rounded-none" : "rounded-lg"}`} />}
+    <span className="flex items-center gap-1 truncate px-1 py-1 text-xs text-txsec"><ImageIcon size={12} aria-hidden="true" /><span className="truncate">{attachment.name}</span></span>
+  </button>;
 }
 
 function PaperclipIcon({ mimeType }: { mimeType: string }) {
-  return <span aria-hidden="true" className="text-[9px] font-semibold">{mimeType === "application/pdf" ? "PDF" : "TXT"}</span>;
+  if (mimeType === "application/pdf") return <span aria-hidden="true" className="text-[9px] font-semibold">PDF</span>;
+  if (mimeType.startsWith("text/") || mimeType === "application/json") return <FileText size={16} aria-hidden="true" />;
+  return <Paperclip size={16} aria-hidden="true" />;
 }
 
 export default memo(function Message({ msg, regeneratePrompt, regenerateAttachmentIds = [] }: { msg: ChatMessage; regeneratePrompt?: string; regenerateAttachmentIds?: string[] }) {
@@ -129,9 +141,15 @@ export default memo(function Message({ msg, regeneratePrompt, regenerateAttachme
   const body = useRef<HTMLDivElement>(null);
   const { revealed, handlers } = useCopyLongPress();
   const images = msg.images ?? [];
+  const attachments = msg.attachments ?? [];
   const sources = msg.sources ?? [];
   const assistant = msg.role === "ai";
+  const hasImageAttachment = !assistant && (images.length > 0 || attachments.some((attachment) => attachment.kind === "image"));
   const copyText = () => renderedMessageText(body.current);
+  function openAttachmentPreview(url: string) {
+    setPreview(url);
+    dialog.current?.showModal();
+  }
   function editMessage() {
     window.dispatchEvent(new CustomEvent("chat-edit", { detail: msg.content }));
   }
@@ -146,15 +164,17 @@ export default memo(function Message({ msg, regeneratePrompt, regenerateAttachme
       className={`copy-target wrap-break-word ${assistant ? "max-w-full self-start" : "max-w-[90%] self-end"}`}>
       <div className={assistant
         ? "rounded-2xl px-3 py-3 leading-6 transition-colors hover:bg-bgsec/40 active:bg-bgsec/40 sm:px-5"
-        : "w-fit max-w-full rounded-3xl bg-pri px-5 py-3 leading-6"}>
-        {!assistant && <AttachmentList chatId={msg.chatId} attachments={msg.attachments ?? []} />}
-        {images.length > 0 && <div className="mb-3 flex flex-wrap gap-2">
+        : hasImageAttachment
+          ? "w-fit max-w-full overflow-hidden rounded-3xl bg-pri leading-6"
+          : "w-fit max-w-full rounded-3xl bg-pri px-5 py-3 leading-6"}>
+        {!assistant && <AttachmentList chatId={msg.chatId} attachments={attachments} onPreview={openAttachmentPreview} flushImages={hasImageAttachment} />}
+        {images.length > 0 && <div className={`flex flex-wrap gap-1 ${hasImageAttachment ? "mb-0" : "mb-3"}`}>
           {images.map((src, index) => <button key={`${src}-${index}`} type="button" aria-label={`Open attachment ${index + 1}`}
             onClick={() => { setPreview(src); dialog.current?.showModal(); }}>
             <ImagePreview src={src} alt="" className="size-28 rounded-lg" />
           </button>)}
         </div>}
-        <div ref={body} className="space-y-3">
+        <div ref={body} className={`space-y-3 ${hasImageAttachment ? "px-5 pb-3 pt-2" : ""}`}>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
             pre({ children }) {
               if (!isValidElement<{ className?: string; children?: ReactNode }>(children) ||

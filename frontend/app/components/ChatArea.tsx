@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUp, CircleAlert, Globe2, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, CircleAlert, FileText, Globe2, ImagePlus, Paperclip, Square, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
@@ -40,9 +40,21 @@ type SendAttempt = {
 
 type AttachmentDraft = { file: File };
 type UploadedAttachment = { id: string; name: string; mimeType: string; size: number; pageCount?: number };
+type AttachmentPicker = "all" | "documents" | "photos";
 const maxAttachments = 3;
 const maxAttachmentBytes = 5 * 1024 * 1024;
 const acceptedExtensions = /\.(pdf|txt|md|markdown|csv|json|log|jpe?g|png|webp)$/i;
+const attachmentAccepts: Record<AttachmentPicker, string> = {
+  all: ".pdf,.txt,.md,.markdown,.csv,.json,.log,.jpg,.jpeg,.png,.webp,text/plain,text/markdown,text/csv,application/json,application/pdf,image/jpeg,image/png,image/webp",
+  documents: ".pdf,.txt,.md,.markdown,.csv,.json,.log,text/plain,text/markdown,text/csv,application/json,application/pdf",
+  photos: ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp",
+};
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 const cooldownKey = "chat-ai-retry-until";
 
@@ -67,6 +79,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<AgentMode>("auto");
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
+  const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
+  const [attachmentPicker, setAttachmentPicker] = useState<AttachmentPicker>("all");
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [retryIn, setRetryIn] = useState(0);
   const cooldown = useRef(0);
@@ -74,6 +88,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const failed = failure?.attempt ?? null;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const attachmentMenuRef = useRef<HTMLDivElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<(attempt?: SendAttempt) => void>(() => undefined);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
@@ -118,6 +133,22 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     const tick = window.setInterval(() => setRetryIn(remainingSeconds(cooldown.current)), 1000);
     return () => window.clearInterval(tick);
   }, [countingDown]);
+
+  useEffect(() => {
+    if (!attachmentMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!attachmentMenuRef.current?.contains(event.target as Node)) setAttachmentMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAttachmentMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [attachmentMenuOpen]);
 
   useEffect(() => {
     function onEditMessage(event: Event) {
@@ -336,15 +367,28 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         return false;
       }
       if (!acceptedExtensions.test(file.name) && file.type !== "application/pdf" && !file.type.startsWith("text/") && file.type !== "application/json" && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-        firstError ??= `${file.name} is not a supported document.`;
+        firstError ??= `${file.name} is not a supported file.`;
         return false;
       }
       return true;
     });
-    if (attachments.length + valid.length > maxAttachments) firstError ??= `You can attach up to ${maxAttachments} documents per message.`;
+    if (attachments.length + valid.length > maxAttachments) firstError ??= `You can attach up to ${maxAttachments} files per message.`;
     setAttachmentError(firstError);
     if (firstError) toast.error(firstError);
     setAttachments((current) => [...current, ...valid.map((file) => ({ file }))].slice(0, maxAttachments));
+  }
+
+  function openAttachmentPicker(kind: AttachmentPicker) {
+    if (pending !== null || openingChat || attachments.length >= maxAttachments) return;
+    setAttachmentMenuOpen(false);
+    setAttachmentPicker(kind);
+    const input = attachmentInputRef.current;
+    if (input) {
+      // Set the DOM value before opening the picker so the click remains part
+      // of the user's gesture on mobile browsers.
+      input.accept = attachmentAccepts[kind];
+      input.click();
+    }
   }
 
   function updateComposerInput(value: React.SetStateAction<string>) {
@@ -450,8 +494,11 @@ function ChatArea({ children }: { children: React.ReactNode }) {
             {attachmentError && <p role="alert" className="mb-2 rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-2 text-xs text-red-200">{attachmentError}</p>}
             {attachments.length > 0 && <div className="flex flex-wrap gap-2 px-1 pb-2" aria-label="Selected attachments">
               {attachments.map(({ file }, index) => <span key={`${file.name}-${file.lastModified}-${index}`}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-txsec">
-                <Paperclip size={13} aria-hidden="true" /><span className="max-w-48 truncate">{file.name}</span>
+                className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-bgpri/70 px-2 py-1.5 text-xs text-txsec">
+                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-bgsec text-txpri">
+                  {file.type.startsWith("image/") ? <ImagePlus size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
+                </span>
+                <span className="min-w-0"><span className="block max-w-48 truncate text-txpri">{file.name}</span><span className="text-[10px]">{formatFileSize(file.size)}</span></span>
                 <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
                   setAttachmentError(null);
                   setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index));
@@ -479,14 +526,24 @@ function ChatArea({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <div className="mt-1 flex items-center px-1">
-              <input ref={attachmentInputRef} type="file" hidden multiple accept=".pdf,.txt,.md,.markdown,.csv,.json,.log,.jpg,.jpeg,.png,.webp,text/plain,text/markdown,text/csv,application/json,application/pdf,image/jpeg,image/png,image/webp"
+              <input ref={attachmentInputRef} type="file" hidden multiple accept={attachmentAccepts[attachmentPicker]}
                 onChange={chooseAttachments} />
-              <button type="button" aria-label="Attach document" title="Attach document"
-                disabled={pending !== null || openingChat || attachments.length >= maxAttachments}
-                onClick={() => attachmentInputRef.current?.click()}
-                className="mr-1 grid size-8 place-items-center rounded-full text-txsec hover:bg-bgpri hover:text-txpri disabled:opacity-40">
-                <Paperclip size={16} aria-hidden="true" />
-              </button>
+              <div ref={attachmentMenuRef} className="relative mr-1">
+                <button type="button" aria-haspopup="menu" aria-expanded={attachmentMenuOpen} aria-label="Add attachment" title="Add attachment"
+                  disabled={pending !== null || openingChat || attachments.length >= maxAttachments}
+                  onClick={() => setAttachmentMenuOpen((open) => !open)}
+                  className={`relative grid size-8 place-items-center rounded-full text-txsec hover:bg-bgpri hover:text-txpri disabled:opacity-40 ${attachmentMenuOpen || attachments.length ? "bg-bgpri text-txpri" : ""}`}>
+                  <Paperclip size={16} aria-hidden="true" />
+                  {attachments.length > 0 && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-pri text-[9px] text-white">{attachments.length}</span>}
+                </button>
+                {attachmentMenuOpen && <div role="menu" aria-label="Attachment types"
+                  className="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-borderhl bg-bgsec p-1.5 shadow-2xl">
+                  <p className="px-3 pb-1.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-txsec">Add to chat</p>
+                  <AttachmentOption icon={<ImagePlus size={17} />} label="Photos" description="JPG, PNG or WebP" onClick={() => openAttachmentPicker("photos")} />
+                  <AttachmentOption icon={<FileText size={17} />} label="Documents" description="PDF, TXT, Markdown or CSV" onClick={() => openAttachmentPicker("documents")} />
+                  <AttachmentOption icon={<Upload size={17} />} label="Files" description="Choose any supported file" onClick={() => openAttachmentPicker("all")} />
+                </div>}
+              </div>
               <button type="button" aria-pressed={mode === "search"}
                 aria-label={mode === "search" ? "Disable web search" : "Enable web search"}
                 onClick={() => setMode((current) => current === "search" ? "auto" : "search")}
@@ -505,6 +562,19 @@ function ChatArea({ children }: { children: React.ReactNode }) {
 }
 
 export default ChatArea;
+
+function AttachmentOption({ icon, label, description, onClick }: {
+  icon: React.ReactNode;
+  label: string;
+  description: string;
+  onClick: () => void;
+}) {
+  return <button type="button" role="menuitem" onClick={onClick}
+    className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left hover:bg-bgpri focus-visible:outline-2 focus-visible:outline-borderhl">
+    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-bgpri text-txpri">{icon}</span>
+    <span className="min-w-0"><span className="block text-sm text-txpri">{label}</span><span className="block truncate text-[11px] text-txsec">{description}</span></span>
+  </button>;
+}
 
 const TextArea = ({
   input,

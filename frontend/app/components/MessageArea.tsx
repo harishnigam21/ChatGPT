@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Paperclip } from "lucide-react";
 import type { Data } from "@/types/data";
 import useApi from "@/hooks/useApi";
 import { useAppDispatch, useAppSelector } from "../redux/store";
@@ -136,10 +136,14 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
               regenerateAttachmentIds={sourcePrompt?.attachments?.map(({ attachmentId }) => attachmentId)} key={msg._id} />;
           })}
           {pending && <>
-            {!pending.regenerating && pending.attachmentNames?.length ? <div className="flex max-w-[90%] flex-wrap justify-end gap-2 self-end">
-              {pending.attachmentNames.map((name, index) => <span key={`${name}-${index}`} className="rounded-lg border border-borderhl bg-bgsec px-2.5 py-1.5 text-xs text-txsec">{name}</span>)}
-            </div> : null}
-            {!pending.regenerating && <p className="w-fit max-w-[90%] self-end whitespace-pre-wrap wrap-break-word rounded-3xl bg-pri px-5 py-3 text-sm leading-6">{pending.prompt}</p>}
+            {!pending.regenerating && <div className="w-fit max-w-[90%] self-end rounded-3xl bg-pri px-5 py-3 text-sm leading-6">
+              {pending.attachmentNames?.length ? <div className="mb-2 flex max-w-full flex-wrap justify-end gap-1.5">
+                {pending.attachmentNames.map((name, index) => <span key={`${name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-white/15 bg-black/15 px-2.5 py-1.5 text-xs text-white/80">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-white/10" aria-hidden="true"><Paperclip size={11} /></span><span className="max-w-56 truncate">{name}</span>
+                </span>)}
+              </div> : null}
+              <p className="whitespace-pre-wrap wrap-break-word">{pending.prompt}</p>
+            </div>}
             {pending.reply
               ? <StreamingReply reply={pending.reply} phase={pending.phase} />
               : <ReplySkeleton label={phaseLabel[pending.phase]} />}
