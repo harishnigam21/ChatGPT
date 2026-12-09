@@ -21,7 +21,8 @@ export const TavilyModel = new TavilySearch({
   // includeDomains: [],
   // excludeDomains: [],
 });
-export const getModel = async (agent: string) => {
+export const getModel = async (agent: string, options?: { multimodal?: boolean }) => {
+  if (options?.multimodal) return GeminiModel;
   switch (agent) {
     case "chat":
       return GroqModel;

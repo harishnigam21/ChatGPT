@@ -9,6 +9,11 @@ import { getServerError } from "../utils/serverError";
 import type { AuthRequest } from "../types/AuthRequest";
 import { writeSessionCookies } from "../utils/sessionCookies";
 import { profileFields, publicProfile } from "../utils/publicProfile";
+import { uploadProfilePicture } from "../utils/cloudinary";
+
+type ProfileRecord = Parameters<typeof publicProfile>[0] & {
+  picFallbackKey?: string | null;
+};
 
 function googleAvatar(value: unknown) {
   if (typeof value !== "string") return null;
@@ -22,6 +27,27 @@ function googleAvatar(value: unknown) {
   } catch {
     return null;
   }
+}
+
+async function profileWithGoogleAvatar(user: ProfileRecord, avatar: string | null) {
+  let picFallbackKey = user.picFallbackKey ?? null;
+  if (!picFallbackKey && avatar) {
+    try {
+      const uploadedKey = await uploadProfilePicture(avatar, user._id.toString());
+      if (uploadedKey) {
+        picFallbackKey = uploadedKey;
+        await User.updateOne(
+          { _id: user._id, $or: [{ picFallbackKey: null }, { picFallbackKey: { $exists: false } }] },
+          { $set: { picFallbackKey: uploadedKey } },
+        );
+      }
+    } catch (error) {
+      // Provider image remains the primary source; backup failure must not
+      // prevent a user from signing in.
+      console.warn("Could not create profile image backup", error);
+    }
+  }
+  return publicProfile({ ...user, picFallbackKey });
 }
 
 async function issueSession(res: Response, user: ReturnType<typeof publicProfile>, status: number) {
@@ -56,7 +82,8 @@ async function loginWithGoogle(token: string, res: Response) {
   }
 
   const currentUser = await User.findOne({ fid: decoded.uid }).select(profileFields).lean();
-  if (currentUser) return issueSession(res, publicProfile(currentUser), 200);
+  const avatar = googleAvatar(decoded.picture);
+  if (currentUser) return issueSession(res, await profileWithGoogleAvatar(currentUser, avatar), 200);
 
   const email = typeof decoded.email === "string" ? decoded.email.trim().toLowerCase() : "";
   if (!email || decoded.email_verified !== true) {
@@ -68,7 +95,7 @@ async function loginWithGoogle(token: string, res: Response) {
     .collation({ locale: "en", strength: 2 })
     .select(profileFields).lean();
   if (sameEmail) {
-    if (sameEmail.fid === decoded.uid) return issueSession(res, publicProfile(sameEmail), 200);
+    if (sameEmail.fid === decoded.uid) return issueSession(res, await profileWithGoogleAvatar(sameEmail, avatar), 200);
     return res.status(409).json({ message: "This email is already linked to another account" });
   }
 
@@ -82,19 +109,19 @@ async function loginWithGoogle(token: string, res: Response) {
           email,
           firstName,
           lastName: lastName.join(" "),
-          pic: googleAvatar(decoded.picture),
+          pic: avatar,
         },
       },
       { upsert: true, returnDocument: "after", includeResultMetadata: true, runValidators: true },
     ).select(profileFields);
     if (!result.value) throw new Error("Could not create Firebase user");
-    return issueSession(res, publicProfile(result.value), result.lastErrorObject?.updatedExisting ? 200 : 201);
+    return issueSession(res, await profileWithGoogleAvatar(result.value, avatar), result.lastErrorObject?.updatedExisting ? 200 : 201);
   } catch (error) {
     if ((error as { code?: number } | null)?.code !== 11000) throw error;
 
     // A competing signup can win the unique UID or email constraint.
     const account = await User.findOne({ fid: decoded.uid }).select(profileFields).lean();
-    if (account) return issueSession(res, publicProfile(account), 200);
+    if (account) return issueSession(res, await profileWithGoogleAvatar(account, avatar), 200);
     return res.status(409).json({ message: "This email is already linked to another account" });
   }
 }

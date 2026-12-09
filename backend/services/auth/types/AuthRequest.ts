@@ -8,6 +8,7 @@ export type AuthUser = {
   dob: string;
   fid: string | null;
   pic?: string | null;
+  picFallback?: string | null;
 };
 export interface AuthRequest<
   P = any,

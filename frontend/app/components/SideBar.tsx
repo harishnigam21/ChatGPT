@@ -105,7 +105,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
           {userInfo && loginStatus === "authenticated" ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {userInfo.pic ? <ImagePreview src={userInfo.pic} alt="" className="size-6 shrink-0 rounded-full" />
+                {(userInfo.pic || userInfo.picFallback) ? <ImagePreview src={userInfo.pic || userInfo.picFallback!} fallbackSrc={userInfo.picFallback} alt="" className="size-6 shrink-0 rounded-full" />
                   : <span className="grid size-6 shrink-0 place-items-center rounded-full bg-bgsec text-xs">{userInfo.firstName[0]}</span>}
                 <span className={`truncate text-sm ${contentVisible ? "inline" : "hidden"}`}>{userInfo.firstName} {userInfo.lastName}</span>
               </div>

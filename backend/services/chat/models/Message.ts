@@ -20,10 +20,13 @@ export interface MessageSource {
 }
 export interface MessageAttachment {
   attachmentId: string;
+  kind: "document" | "image";
   name: string;
   mimeType: string;
   size: number;
   pageCount?: number;
+  width?: number;
+  height?: number;
 }
 const messageSchema = new mongoose.Schema<IMessage>(
   {
@@ -50,10 +53,13 @@ const messageSchema = new mongoose.Schema<IMessage>(
       type: [{
         _id: false,
         attachmentId: { type: String, required: true },
+        kind: { type: String, enum: ["document", "image"], default: "document" },
         name: { type: String, required: true, maxlength: 160 },
         mimeType: { type: String, required: true, maxlength: 120 },
         size: { type: Number, required: true, min: 1, max: 5 * 1024 * 1024 },
         pageCount: { type: Number, min: 1 },
+        width: { type: Number, min: 1, max: 20_000 },
+        height: { type: Number, min: 1, max: 20_000 },
       }],
       default: [],
     },

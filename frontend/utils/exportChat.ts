@@ -29,7 +29,7 @@ export async function exportChatMarkdown(loadPage: (before?: string) => Promise<
       }
     });
     const documents = (message.attachments ?? []).map((attachment) =>
-      `[Document attachment: ${attachment.name}]${attachment.pageCount ? ` (${attachment.pageCount} pages)` : ""}`,
+      `[${attachment.kind === "image" ? "Image" : "Document"} attachment: ${attachment.name}]${attachment.pageCount ? ` (${attachment.pageCount} pages)` : ""}`,
     );
     const sources = (message.sources ?? []).flatMap((source) => {
       try {

@@ -8,6 +8,7 @@ import mongoose from "mongoose";
 import { createHash } from "node:crypto";
 import redisConnect from "../config/connect";
 import { encodeCursor, parseCursor } from "../utils/cursor";
+import { destroyPrivateImage } from "../utils/cloudinary";
 
 export const newChat = async (req: AuthRequest, res: Response) => {
   const { message, requestId } = req.body ?? {};
@@ -224,6 +225,8 @@ export const deleteChat = async (req: AuthRequest, res: Response) => {
       await session.abortTransaction();
       return res.status(404).json({ message: "Chat doesn't exist" });
     }
+    const imageAttachments = await Attachment.find({ chatId: chatExist._id, userId: req.user?._id, kind: "image" })
+      .select("storageKey").session(session).lean();
     await Chat.deleteOne({ _id: chatExist._id }).session(session);
     await Message.deleteMany({ chatId: chatExist._id }).session(session);
     await Attachment.deleteMany({ chatId: chatExist._id, userId: req.user?._id }).session(session);
@@ -233,6 +236,7 @@ export const deleteChat = async (req: AuthRequest, res: Response) => {
     } catch {
       console.warn("Deleted chat history cache could not be removed");
     }
+    await Promise.all(imageAttachments.flatMap(({ storageKey }) => storageKey ? [destroyPrivateImage(storageKey).catch(() => undefined)] : []));
     return res.status(200).json({ id: chatExist._id });
   } catch (error) {
     await session.abortTransaction();

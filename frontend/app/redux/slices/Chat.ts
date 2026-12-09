@@ -15,10 +15,13 @@ export interface Message {
 }
 export interface ChatAttachment {
   attachmentId: string;
+  kind: "document" | "image";
   name: string;
   mimeType: string;
   size: number;
   pageCount?: number;
+  width?: number;
+  height?: number;
 }
 export interface ChatSource {
   title: string;

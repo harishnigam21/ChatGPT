@@ -42,7 +42,7 @@ type AttachmentDraft = { file: File };
 type UploadedAttachment = { id: string; name: string; mimeType: string; size: number; pageCount?: number };
 const maxAttachments = 3;
 const maxAttachmentBytes = 5 * 1024 * 1024;
-const acceptedExtensions = /\.(pdf|txt|md|markdown|csv|json|log)$/i;
+const acceptedExtensions = /\.(pdf|txt|md|markdown|csv|json|log|jpe?g|png|webp)$/i;
 
 const cooldownKey = "chat-ai-retry-until";
 
@@ -335,7 +335,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         firstError ??= `${file.name} is larger than 5 MB.`;
         return false;
       }
-      if (!acceptedExtensions.test(file.name) && file.type !== "application/pdf" && !file.type.startsWith("text/") && file.type !== "application/json") {
+      if (!acceptedExtensions.test(file.name) && file.type !== "application/pdf" && !file.type.startsWith("text/") && file.type !== "application/json" && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
         firstError ??= `${file.name} is not a supported document.`;
         return false;
       }
@@ -479,7 +479,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <div className="mt-1 flex items-center px-1">
-              <input ref={attachmentInputRef} type="file" hidden multiple accept=".pdf,.txt,.md,.markdown,.csv,.json,.log,text/plain,text/markdown,text/csv,application/json,application/pdf"
+              <input ref={attachmentInputRef} type="file" hidden multiple accept=".pdf,.txt,.md,.markdown,.csv,.json,.log,.jpg,.jpeg,.png,.webp,text/plain,text/markdown,text/csv,application/json,application/pdf,image/jpeg,image/png,image/webp"
                 onChange={chooseAttachments} />
               <button type="button" aria-label="Attach document" title="Attach document"
                 disabled={pending !== null || openingChat || attachments.length >= maxAttachments}

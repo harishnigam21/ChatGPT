@@ -10,10 +10,12 @@ export type SearchSource = {
 export type AgentMode = "auto" | "chat" | "search" | "coding";
 export type AgentAttachment = {
   id: string;
+  kind: "document" | "image";
   name: string;
   mimeType: string;
   pageCount?: number;
   text: string;
+  imageUrl?: string;
 };
 
 export const agentState = Annotation.Root({

@@ -6,6 +6,7 @@ export interface User {
   middleName?: string;
   lastName: string | null;
   pic: string | null;
+  picFallback?: string | null;
   gender?: string;
   dob?: string;
   email: string;

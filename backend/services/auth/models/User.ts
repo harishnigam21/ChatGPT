@@ -7,6 +7,7 @@ export interface IUser extends Document {
   gender: string;
   dob: string;
   pic: string | null;
+  picFallbackKey: string | null;
   password: string;
   refreshToken: string;
   sessionId?: string;
@@ -38,6 +39,12 @@ const UserSchema = new mongoose.Schema(
       default: "",
     },
     pic: {
+      type: String,
+      default: null,
+    },
+    // Private Cloudinary copy of the provider avatar. The key is kept instead
+    // of a signed URL so a fresh URL can be generated for every response.
+    picFallbackKey: {
       type: String,
       default: null,
     },

@@ -137,7 +137,7 @@ export async function saveTurn(req: AuthRequest, res: Response) {
       let turnId = requestId;
       let variant = 0;
       let createdAt: Date | undefined;
-      let savedAttachments: Array<{ attachmentId: string; name: string; mimeType: string; size: number; pageCount?: number }> = [];
+      let savedAttachments: Array<{ attachmentId: string; kind: "document" | "image"; name: string; mimeType: string; size: number; pageCount?: number; width?: number; height?: number }> = [];
       if (regenerateOf) {
         const original = await Message.findOne({ chatId, role: "user", requestId: regenerateOf, active: { $ne: false } })
           .select("content turnId attachments").session(session).lean();
@@ -158,13 +158,14 @@ export async function saveTurn(req: AuthRequest, res: Response) {
       if (!regenerateOf && attachments?.length) {
         const attachmentIds = [...new Set(attachments.map((item: { attachmentId: string }) => item.attachmentId))];
         const ownedAttachments = await Attachment.find({ _id: { $in: attachmentIds }, chatId, userId })
-          .select("_id name mimeType size pageCount").session(session).lean();
+          .select("_id kind name mimeType size pageCount width height").session(session).lean();
         if (ownedAttachments.length !== attachmentIds.length) {
           return { status: 409, message: "One or more attachments are no longer available." };
         }
         savedAttachments = ownedAttachments.map((item) => ({
-          attachmentId: String(item._id), name: item.name, mimeType: item.mimeType,
+          attachmentId: String(item._id), kind: item.kind ?? "document", name: item.name, mimeType: item.mimeType,
           size: item.size, ...(item.pageCount ? { pageCount: item.pageCount } : {}),
+          ...(item.width ? { width: item.width } : {}), ...(item.height ? { height: item.height } : {}),
         }));
       }
 

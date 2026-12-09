@@ -7,7 +7,7 @@ export const codingAgent = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
-  const model = await getModel("coding");
+  const model = await getModel("coding", { multimodal: state.attachments?.some((attachment) => attachment.kind === "image" && attachment.imageUrl) });
   const systemPrompt =
     "You are AI Bot, an Intelligent AI coding assistant, answer the question resourcefully, no bulk response and provide code if requires";
   const messages: (SystemMessage | HumanMessage | AIMessage)[] = [new SystemMessage(systemPrompt)];
@@ -20,7 +20,11 @@ export const codingAgent = async (
   state.history.forEach((message) => {
     messages.push(message.role === "user" ? new HumanMessage(message.content) : new AIMessage(message.content));
   });
-  messages.push(new HumanMessage(state.prompt));
+  const imageBlocks = (state.attachments ?? []).filter((attachment) => attachment.kind === "image" && attachment.imageUrl)
+    .map((attachment) => ({ type: "image_url" as const, image_url: attachment.imageUrl! }));
+  messages.push(imageBlocks.length
+    ? new HumanMessage({ content: [{ type: "text", text: state.prompt }, ...imageBlocks] })
+    : new HumanMessage(state.prompt));
   const response = await (model as any).invoke(messages, config);
 
   return { ...state, aiResponse: response.content };
