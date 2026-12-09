@@ -579,7 +579,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                   <p className="px-3 pb-1.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-txsec">Choose response style</p>
                   <ModelOption selected={modelPreference === "fast"} icon={<Zap size={17} />} label="Fast" description="Quick answers with Groq" onClick={() => { setModelPreference("fast"); setModelMenuOpen(false); }} />
                   <ModelOption selected={modelPreference === "detailed"} icon={<Brain size={17} />} label="Detailed" description="Deeper reasoning with Gemini" onClick={() => { setModelPreference("detailed"); setModelMenuOpen(false); }} />
-                  <p className="px-3 pb-1 pt-2 text-[10px] leading-4 text-txsec">Images automatically use the vision-capable model.</p>
+                  <p className="px-3 pb-1 pt-2 text-[10px] leading-4 text-txsec">Attached images use vision; image prompts use the image generator.</p>
                 </div>}
               </div>
             </div>

@@ -7,7 +7,7 @@ export type SearchSource = {
   snippet?: string;
   publishedDate?: string;
 };
-export type AgentMode = "auto" | "chat" | "search" | "coding";
+export type AgentMode = "auto" | "chat" | "search" | "coding" | "image";
 export type ModelPreference = "fast" | "detailed";
 export type AgentAttachment = {
   id: string;
@@ -27,7 +27,10 @@ export const agentState = Annotation.Root({
   memorySummary: Annotation<string>(),
   attachments: Annotation<AgentAttachment[]>(),
   aiResponse: Annotation<string>(),
-  agent: Annotation<"chat" | "search" | "coding">(),
+  agent: Annotation<"chat" | "search" | "coding" | "image">(),
+  userId: Annotation<string>(),
+  chatId: Annotation<string>(),
+  requestId: Annotation<string>(),
   searchResults: Annotation<any[]>(),
   sources: Annotation<SearchSource[]>(),
   images: Annotation<string[]>(),

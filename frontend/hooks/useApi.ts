@@ -38,7 +38,7 @@ export type RequestFn<T = unknown> = (
   retry?: boolean,
   signal?: AbortSignal,
   onDelta?: (delta: string) => void,
-  onPhase?: (phase: "thinking" | "saving") => void,
+  onPhase?: (phase: "thinking" | "generating-image" | "saving") => void,
 ) => Promise<ApiResponse<T>>;
 
 const useApi = <T = unknown>() => {
@@ -70,7 +70,7 @@ const useApi = <T = unknown>() => {
       retry: boolean = true,
       signal?: AbortSignal,
       onDelta?: (delta: string) => void,
-      onPhase?: (phase: "thinking" | "saving") => void,
+      onPhase?: (phase: "thinking" | "generating-image" | "saving") => void,
     ): Promise<ApiResponse<T>> {
       setLoading(true);
       setError(null);

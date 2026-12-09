@@ -169,9 +169,9 @@ export default memo(function Message({ msg, regeneratePrompt, regenerateAttachme
           : "w-fit max-w-full rounded-3xl bg-pri px-5 py-3 leading-6"}>
         {!assistant && <AttachmentList chatId={msg.chatId} attachments={attachments} onPreview={openAttachmentPreview} flushImages={hasImageAttachment} />}
         {images.length > 0 && <div className={`flex flex-wrap gap-1 ${hasImageAttachment ? "mb-0" : "mb-3"}`}>
-          {images.map((src, index) => <button key={`${src}-${index}`} type="button" aria-label={`Open attachment ${index + 1}`}
+          {images.map((src, index) => <button key={`${src}-${index}`} type="button" aria-label={`${assistant ? "Open generated image" : "Open attachment"} ${index + 1}`}
             onClick={() => { setPreview(src); dialog.current?.showModal(); }}>
-            <ImagePreview src={src} alt="" className="size-28 rounded-lg" />
+            <ImagePreview src={src} alt={assistant ? "Generated image" : ""} className="size-40 rounded-lg sm:size-48" />
           </button>)}
         </div>}
         <div ref={body} className={`space-y-3 ${hasImageAttachment ? "px-5 pb-3 pt-2" : ""}`}>

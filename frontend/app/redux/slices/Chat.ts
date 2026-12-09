@@ -43,7 +43,7 @@ export interface RecentChat {
   pinned: boolean;
   createdAt: Date;
 }
-export type TurnPhase = "creating" | "processing" | "thinking" | "saving";
+export type TurnPhase = "creating" | "processing" | "thinking" | "generating-image" | "saving";
 export type PendingTurn = {
   chatId: string;
   requestId: string;

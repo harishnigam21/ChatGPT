@@ -1,6 +1,7 @@
 import { Response } from "express";
 import axios from "axios";
 import { graph } from "../graph/graph";
+import { isImageGenerationPrompt } from "../graph/router";
 import { AuthRequest } from "../types/AuthRequest";
 import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
@@ -46,7 +47,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     (regenerateOf !== undefined && (typeof regenerateOf !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(regenerateOf))) ||
     (model !== undefined && !["fast", "detailed"].includes(model)) ||
     (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || attachmentIds.length > 3 || attachmentIds.some((id) => typeof id !== "string" || !/^[0-9a-f]{24}$/i.test(id)))) ||
-    !["auto", "chat", "search", "coding"].includes(selectedMode)
+    !["auto", "chat", "search", "coding", "image"].includes(selectedMode)
   ) {
     return res.status(400).json({ message: "Invalid chat ID, request ID or prompt" });
   }
@@ -162,11 +163,14 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         "X-Accel-Buffering": "no",
       });
       res.flushHeaders();
-      res.write(JSON.stringify({ phase: "thinking" }) + "\n");
+      res.write(JSON.stringify({ phase: selectedMode === "image" || (selectedMode === "auto" && isImageGenerationPrompt(prompt)) ? "generating-image" : "thinking" }) + "\n");
       const chunks = await graph.stream({
         prompt,
         mode: selectedMode,
         modelPreference: selectedModel,
+        userId: String(user._id),
+        chatId: id,
+        requestId,
         history: memory.history,
         memorySummary: memory.summary,
         attachments,
@@ -192,6 +196,9 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         prompt,
         mode: selectedMode,
         modelPreference: selectedModel,
+        userId: String(user._id),
+        chatId: id,
+        requestId,
         history: memory.history,
         memorySummary: memory.summary,
         attachments,

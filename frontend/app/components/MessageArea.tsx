@@ -14,6 +14,7 @@ const phaseLabel = {
   creating: "Starting conversation",
   processing: "Preparing your request",
   thinking: "Generating response",
+  "generating-image": "Creating your image",
   saving: "Finishing response",
 };
 

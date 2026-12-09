@@ -29,6 +29,22 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
     status, code, message, retryable, retryAfterSeconds, ...diagnostic,
   });
 
+  if (upstreamCode === "image_generation_configuration" || upstreamCode === "image_storage_configuration") {
+    return failure(503, upstreamCode, "Image generation is not configured for this app yet. Contact the app administrator.", false);
+  }
+  if (upstreamCode === "image_generation_quota") {
+    return failure(402, "image_generation_quota", "Image generation credits or quota have been exhausted. Try again later or contact the app administrator.", false);
+  }
+  if (upstreamCode === "image_storage_unavailable") {
+    return failure(503, "image_storage_unavailable", "The image was generated but could not be saved. Please try again.");
+  }
+  if (upstreamCode === "image_generation_empty") {
+    return failure(502, "image_generation_empty", "No image was returned for that prompt. Try describing the scene in more detail.", false);
+  }
+  if (upstreamCode === "image_generation_unavailable") {
+    return failure(503, "image_generation_unavailable", "The image generation service is temporarily unavailable. Please try again shortly.");
+  }
+
   if (upstreamCode === "web_search_unavailable" || /web search is currently unavailable/i.test(message)) {
     return failure(503, "web_search_unavailable", "Web search is currently unavailable. Try again or turn off Search web to continue without live sources.");
   }
