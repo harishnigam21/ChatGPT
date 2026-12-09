@@ -11,7 +11,7 @@ import {
   renameChat,
   unpinChat,
 } from "../controllers/Chat";
-import { getTurn, saveTurn } from "../controllers/Messages";
+import { getTurn, saveMemorySummary, saveTurn } from "../controllers/Messages";
 const router = express.Router();
 router.route("/new").post(jwtVerifier, newChat);
 router.route("/pin/:id").patch(jwtVerifier, pinChat);
@@ -22,5 +22,6 @@ router.route("/:id").delete(jwtVerifier, deleteChat);
 router.route("/:id").patch(jwtVerifier, renameChat);
 router.route("/title/:id").get(jwtVerifier, getTitle);
 router.get("/turn/:id/:requestId", jwtVerifier, getTurn);
+router.patch("/memory/:id", requireAgent, jwtVerifier, saveMemorySummary);
 router.post("/turn", requireAgent, jwtVerifier, saveTurn);
 export default router;

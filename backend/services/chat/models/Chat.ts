@@ -6,6 +6,8 @@ export interface IChat extends Document {
   createdAt: Date;
   updatedAt: Date;
   historyVersion?: number;
+  memorySummary?: string;
+  memorySummaryVersion?: number;
   creationRequestId?: string;
 }
 const ChatSchema = new mongoose.Schema<IChat>(
@@ -25,6 +27,11 @@ const ChatSchema = new mongoose.Schema<IChat>(
       default: false,
     },
     historyVersion: Number,
+    memorySummary: {
+      type: String,
+      default: "",
+    },
+    memorySummaryVersion: Number,
     creationRequestId: String,
   },
   { timestamps: true },

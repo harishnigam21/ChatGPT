@@ -19,15 +19,49 @@ export async function getTurn(req: AuthRequest, res: Response) {
   }
 
   try {
-    const chat = await Chat.findOne({ _id: id, userId }).select("historyVersion").lean();
+    const chat = await Chat.findOne({ _id: id, userId }).select("historyVersion memorySummary memorySummaryVersion").lean();
     if (!chat) {
       return res.status(404).json({ message: "Chat not found" });
     }
     const messages = await Message.find({ chatId: id, requestId })
       .select(messageFields).sort({ _id: 1 }).lean();
-    return res.json({ data: messages.length ? messages : null, historyVersion: chat.historyVersion ?? 0 });
+    return res.json({
+      data: messages.length ? messages : null,
+      historyVersion: chat.historyVersion ?? 0,
+      memorySummary: chat.memorySummary ?? "",
+      memorySummaryVersion: chat.memorySummaryVersion ?? 0,
+    });
   } catch (error) {
     return getServerError(res, error, "getTurn");
+  }
+}
+
+export async function saveMemorySummary(req: AuthRequest, res: Response) {
+  const { id } = req.params;
+  const { summary, version } = req.body ?? {};
+  if (typeof id !== "string" || !isObjectIdOrHexString(id) ||
+      typeof summary !== "string" || summary.length > 4_000 ||
+      typeof version !== "number" || !Number.isInteger(version) || version < 0) {
+    return res.status(400).json({ message: "Invalid conversation memory" });
+  }
+  const userId = req.user?._id;
+  if (!userId) return res.status(401).json({ message: "Authentication required" });
+
+  try {
+    await Chat.updateOne(
+      {
+        _id: id,
+        userId,
+        $or: [
+          { memorySummaryVersion: { $exists: false } },
+          { memorySummaryVersion: { $lt: version } },
+        ],
+      },
+      { $set: { memorySummary: summary, memorySummaryVersion: version } },
+    );
+    return res.status(204).end();
+  } catch (error) {
+    return getServerError(res, error, "saveMemorySummary");
   }
 }
 

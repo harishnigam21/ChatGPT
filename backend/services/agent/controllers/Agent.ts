@@ -2,7 +2,7 @@ import { Response } from "express";
 import axios from "axios";
 import { graph } from "../graph/graph";
 import { AuthRequest } from "../types/AuthRequest";
-import { getMemory } from "../config/memory";
+import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
 import type { AgentState } from "../graph/state";
 
@@ -65,9 +65,41 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       }
       return res.json(previous);
     }
-    const history = await getMemory(user._id, id, previous.historyVersion, async () => {
+    const historyVersion = typeof previous.historyVersion === "number" ? previous.historyVersion : 0;
+    const storedMemory: StoredMemory | null =
+      typeof previous.memorySummary === "string" && typeof previous.memorySummaryVersion === "number"
+        ? { summary: previous.memorySummary, version: previous.memorySummaryVersion }
+        : null;
+    const loadRecentHistory = async (): Promise<HistoryMessage[]> => {
       const { data } = await chat.get(`/${id}`);
       return data.data.messages;
+    };
+    const loadHistory = async (): Promise<HistoryMessage[]> => {
+      const all: HistoryMessage[] = [];
+      let before: string | null = null;
+      const seenCursors = new Set<string>();
+      for (let page = 0; page < 250; page += 1) {
+        const suffix: string = before ? `?before=${encodeURIComponent(before)}` : "";
+        const response = await chat.get<{ data?: { messages?: HistoryMessage[]; nextCursor?: string | null } }>(`/${id}${suffix}`);
+        const result = response.data.data;
+        if (!result || !Array.isArray(result.messages)) break;
+        all.unshift(...result.messages);
+        const next: string | null = typeof result.nextCursor === "string" ? result.nextCursor : null;
+        if (!next || seenCursors.has(next)) break;
+        seenCursors.add(next);
+        before = next;
+      }
+      return all;
+    };
+    const memory = await getMemory(user._id, id, historyVersion, {
+      stored: storedMemory,
+      loadRecentHistory,
+      loadHistory,
+      saveSummary: async (summary, version) => {
+        await chat.patch(`/memory/${id}`, { summary, version }, {
+          headers: { "X-Agent-Write-Secret": secret },
+        });
+      },
     });
     stage = "generation";
     const generationStarted = performance.now();
@@ -81,7 +113,11 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       });
       res.flushHeaders();
       res.write(JSON.stringify({ phase: "thinking" }) + "\n");
-      const chunks = await graph.stream({ prompt, history }, { signal, streamMode: ["messages", "values"] });
+      const chunks = await graph.stream({
+        prompt,
+        history: memory.history,
+        memorySummary: memory.summary,
+      }, { signal, streamMode: ["messages", "values"] });
       let firstDelta = true;
       for await (const [mode, value] of chunks) {
         if (mode === "values") {
@@ -99,7 +135,11 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         }
       }
     } else {
-      result = await graph.invoke({ prompt, history }, { signal });
+      result = await graph.invoke({
+        prompt,
+        history: memory.history,
+        memorySummary: memory.summary,
+      }, { signal });
     }
     signal.throwIfAborted();
     const reply = visibleText(result.aiResponse);
