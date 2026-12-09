@@ -7,6 +7,10 @@ export interface Message {
   content: string;
   images: string[];
   sources?: ChatSource[];
+  requestId?: string;
+  turnId?: string;
+  variant?: number;
+  replacedRequestId?: string;
 }
 export interface ChatSource {
   title: string;
@@ -35,6 +39,7 @@ export type PendingTurn = {
   prompt: string;
   origin: string;
   phase: TurnPhase;
+  regenerating?: boolean;
   reply?: string;
 };
 interface ChatState {
@@ -161,13 +166,34 @@ const chatSlice = createSlice({
     addTurn: (state, action: PayloadAction<{ chatId: string; messages: Message[] }>) => {
       const { chatId, messages } = action.payload;
       const relevant = messages.filter((message) => message.chatId === chatId);
-      const saved = state.recentMessagesByChat[chatId] ?? [];
-      state.recentMessagesByChat[chatId] = [...saved, ...relevant.filter((message) =>
-        !saved.some(({ _id }) => _id === message._id),
-      )];
+      const mergeMessages = (existing: Message[]) => {
+        const merged = [...existing];
+        for (const message of relevant) {
+          const replacementIndex = message.role === "ai"
+            ? merged.findIndex((item) => item.role === "ai" && (
+                (message.turnId && item.turnId === message.turnId) ||
+                (message.replacedRequestId && item.requestId === message.replacedRequestId)
+              ))
+            : -1;
+          if (replacementIndex >= 0) {
+            merged[replacementIndex] = message;
+            for (let index = merged.length - 1; index >= 0; index -= 1) {
+              if (index === replacementIndex) continue;
+              const duplicate = merged[index];
+              if (duplicate.role === "ai" && (
+                (message.turnId && duplicate.turnId === message.turnId) ||
+                (message.replacedRequestId && duplicate.requestId === message.replacedRequestId)
+              )) merged.splice(index, 1);
+            }
+          } else if (!merged.some(({ _id }) => _id === message._id)) {
+            merged.push(message);
+          }
+        }
+        return merged;
+      };
+      state.recentMessagesByChat[chatId] = mergeMessages(state.recentMessagesByChat[chatId] ?? []);
       if (state.selectedChat?._id === chatId) {
-        const current = state.selectedChat.messages;
-        current.push(...relevant.filter((message) => !current.some(({ _id }) => _id === message._id)));
+        state.selectedChat.messages = mergeMessages(state.selectedChat.messages);
       }
     },
     deleteChat: (state, action: PayloadAction<string>) => {

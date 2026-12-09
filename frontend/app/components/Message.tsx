@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { isValidElement, memo, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, Globe2, Pencil } from "lucide-react";
+import { ExternalLink, Globe2, Pencil, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatSource, Message as ChatMessage } from "../redux/slices/Chat";
@@ -84,7 +84,7 @@ function SourceList({ sources }: { sources: ChatSource[] }) {
   );
 }
 
-export default memo(function Message({ msg }: { msg: ChatMessage }) {
+export default memo(function Message({ msg, regeneratePrompt }: { msg: ChatMessage; regeneratePrompt?: string }) {
   const [preview, setPreview] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -95,6 +95,12 @@ export default memo(function Message({ msg }: { msg: ChatMessage }) {
   const copyText = () => renderedMessageText(body.current);
   function editMessage() {
     window.dispatchEvent(new CustomEvent("chat-edit", { detail: msg.content }));
+  }
+  function regenerateMessage() {
+    if (msg.role !== "ai" || !msg.requestId || !regeneratePrompt) return;
+    window.dispatchEvent(new CustomEvent("chat-regenerate", {
+      detail: { chatId: msg.chatId, requestId: msg.requestId, prompt: regeneratePrompt },
+    }));
   }
   return (
     <div data-chat-message data-copy-target data-copy-revealed={revealed} {...handlers}
@@ -137,6 +143,12 @@ export default memo(function Message({ msg }: { msg: ChatMessage }) {
       {msg.content && (
         <div className={`copy-tools mt-1 flex gap-0.5 ${assistant ? "justify-start" : "justify-end"}`}>
           <CopyButton text={copyText} label={assistant ? "Copy reply" : "Copy message"} />
+          {assistant && msg.requestId && regeneratePrompt && <span className="copy-action inline-flex shrink-0">
+            <button type="button" onClick={regenerateMessage} aria-label="Regenerate response"
+              className="grid size-9 place-items-center rounded-full text-txsec transition-colors hover:bg-bgsec hover:text-txpri focus-visible:outline-2 focus-visible:outline-borderhl">
+              <RotateCcw size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </span>}
           {!assistant && <>
             <ShareButton text={copyText} />
             <span className="copy-action inline-flex shrink-0">

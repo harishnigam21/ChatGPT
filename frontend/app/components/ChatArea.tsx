@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUp, CircleAlert, Globe2, Square } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
 import toast from "react-hot-toast";
@@ -30,6 +30,7 @@ type SendAttempt = {
   origin: string;
   userId: string;
   mode: AgentMode;
+  regenerateOf?: string;
   createdChat?: Chat;
 };
 
@@ -61,6 +62,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const failed = failure?.attempt ?? null;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const sendMessageRef = useRef<(attempt?: SendAttempt) => void>(() => undefined);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
   const pending = useAppSelector((store) => store.chat.pendingTurn);
   const selectedChat = useAppSelector((store) => store.chat.selectedChat);
@@ -116,7 +118,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("chat-edit", onEditMessage);
   }, []);
 
-  function delayRetry(seconds: number) {
+  const delayRetry = useCallback((seconds: number) => {
     cooldown.current = Math.max(cooldown.current, savedCooldown(), Date.now() + seconds * 1000);
     setRetryIn(remainingSeconds(cooldown.current));
     try {
@@ -124,9 +126,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     } catch {
       // This tab still observes the cooldown when browser storage is unavailable.
     }
-  }
+  }, []);
 
-  async function handleSendMessage(retry?: SendAttempt) {
+  const handleSendMessage = useCallback(async (retry?: SendAttempt) => {
     if (loginStatus !== "authenticated" || !userInfo) {
       if (signedOut) dispatch(loginSwitch(true));
       return;
@@ -165,6 +167,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       prompt,
       phase: attempt.chatId ? "processing" : "creating",
       origin: attempt.origin,
+      regenerating: Boolean(attempt.regenerateOf),
     }));
 
     setPending();
@@ -203,7 +206,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         chatId: attempt.chatId,
         requestId: attempt.requestId,
         prompt,
-          mode: attempt.mode,
+        mode: attempt.mode,
+        ...(attempt.regenerateOf ? { regenerateOf: attempt.regenerateOf } : {}),
       }, { Accept: "application/x-ndjson" }, true, true,
       AbortSignal.any([controller.signal, AbortSignal.timeout(95_000)]),
       (delta) => dispatch(addReplyDelta({ requestId: attempt.requestId, delta })),
@@ -242,7 +246,32 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       if (isCurrent()) dispatch(setPendingTurn(null));
       if (activeRequest.current === controller) activeRequest.current = null;
     }
-  }
+  }, [dispatch, delayRetry, input, loginStatus, mode, openingChat, openChat, pathname, router, sendRequest, signedOut, store, userInfo]);
+
+  useEffect(() => {
+    sendMessageRef.current = (attempt) => { void handleSendMessage(attempt); };
+  }, [handleSendMessage]);
+
+  useEffect(() => {
+    function onRegenerateMessage(event: Event) {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (!detail || typeof detail !== "object") return;
+      const value = detail as Record<string, unknown>;
+      if (typeof value.chatId !== "string" || typeof value.requestId !== "string" || typeof value.prompt !== "string" || !userInfo) return;
+      if (routeChatId(window.location.pathname) !== value.chatId || store.getState().chat.pendingTurn) return;
+      sendMessageRef.current({
+        requestId: crypto.randomUUID(),
+        chatId: value.chatId,
+        prompt: value.prompt,
+        origin: window.location.pathname,
+        userId: userInfo._id,
+        mode,
+        regenerateOf: value.requestId,
+      });
+    }
+    window.addEventListener("chat-regenerate", onRegenerateMessage);
+    return () => window.removeEventListener("chat-regenerate", onRegenerateMessage);
+  }, [mode, store, userInfo]);
 
   const sendDraft = () => void handleSendMessage(
     showFailure && input.trim() === failed.prompt ? failed : undefined,

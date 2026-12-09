@@ -6,6 +6,9 @@ export interface IMessage {
   images: string[];
   sources: MessageSource[];
   requestId?: string;
+  turnId?: string;
+  variant?: number;
+  active: boolean;
   createdAt: Date;
 }
 export interface MessageSource {
@@ -46,11 +49,21 @@ const messageSchema = new mongoose.Schema<IMessage>(
       default: [],
     },
     requestId: String,
+    turnId: String,
+    variant: {
+      type: Number,
+      default: 0,
+    },
+    active: {
+      type: Boolean,
+      default: true,
+    },
   },
   { timestamps: true },
 );
 messageSchema.index({ chatId: 1, requestId: 1 }, {
   partialFilterExpression: { requestId: { $exists: true } },
 });
+messageSchema.index({ chatId: 1, turnId: 1, role: 1 });
 messageSchema.index({ chatId: 1, createdAt: -1, _id: -1 });
 export default mongoose.model<IMessage>("message", messageSchema);

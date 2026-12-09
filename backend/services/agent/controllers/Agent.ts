@@ -15,7 +15,7 @@ function visibleText(content: unknown): string {
 }
 
 export const Agent = async (req: AuthRequest, res: Response) => {
-  const { chatId, requestId, prompt, mode } = req.body ?? {};
+  const { chatId, requestId, prompt, mode, regenerateOf } = req.body ?? {};
   const selectedMode: AgentMode = mode === undefined ? "auto" : mode;
   if (
     typeof chatId !== "string" ||
@@ -25,6 +25,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     typeof prompt !== "string" ||
     !prompt.trim() ||
     prompt.length > 32_000 ||
+    (regenerateOf !== undefined && (typeof regenerateOf !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(regenerateOf))) ||
     !["auto", "chat", "search", "coding"].includes(selectedMode)
   ) {
     return res.status(400).json({ message: "Invalid chat ID, request ID or prompt" });
@@ -62,7 +63,10 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     // Check ownership on every request, including when Redis has the history.
     const { data: previous } = await chat.get(`/turn/${id}/${requestId}`);
     if (previous.data) {
-      if (previous.data[0]?.content !== prompt) {
+      const previousPrompt = typeof previous.prompt === "string"
+        ? previous.prompt
+        : previous.data[0]?.content;
+      if (previousPrompt !== prompt) {
         return res.status(409).json({ message: "This request ID already belongs to another prompt" });
       }
       return res.json(previous);
@@ -157,6 +161,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       requestId,
       prompt,
       response: reply,
+      ...(regenerateOf ? { regenerateOf } : {}),
       sources: result.sources,
       images: result.images,
     }, { headers: { "X-Agent-Write-Secret": secret } });

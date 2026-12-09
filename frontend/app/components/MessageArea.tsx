@@ -127,9 +127,15 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
             aria-busy={loading} className="h-8 self-center rounded border border-border px-3 text-sm">
             {loading ? <span className="block h-4 w-28 rounded bg-current opacity-15 motion-safe:animate-pulse" aria-label="Loading older messages" /> : failed ? "Retry older messages" : "Load older messages"}
           </button>}
-          {chat?.messages.map((msg) => <Message msg={msg} key={msg._id} />)}
+          {chat?.messages.map((msg) => {
+            const turnId = msg.turnId ?? msg.requestId;
+            const regeneratePrompt = msg.role === "ai" && turnId
+              ? chat.messages.find((candidate) => candidate.role === "user" && (candidate.turnId ?? candidate.requestId) === turnId)?.content
+              : undefined;
+            return <Message msg={msg} regeneratePrompt={regeneratePrompt} key={msg._id} />;
+          })}
           {pending && <>
-            <p className="w-fit max-w-[90%] self-end whitespace-pre-wrap wrap-break-word rounded-3xl bg-pri px-5 py-3 text-sm leading-6">{pending.prompt}</p>
+            {!pending.regenerating && <p className="w-fit max-w-[90%] self-end whitespace-pre-wrap wrap-break-word rounded-3xl bg-pri px-5 py-3 text-sm leading-6">{pending.prompt}</p>}
             {pending.reply
               ? <StreamingReply reply={pending.reply} phase={pending.phase} />
               : <ReplySkeleton label={phaseLabel[pending.phase]} />}
