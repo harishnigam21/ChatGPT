@@ -6,6 +6,7 @@ import { makeStore, type AppStore } from "./store";
 import { setLoginStatus, setUser, type LoginStatus, type User } from "./slices/User";
 import { loginSwitch } from "./slices/Popup";
 import { setPinChat, setRecentChat, type RecentChat } from "./slices/Chat";
+import ChatRealtime from "../realtime/ChatRealtime";
 
 export const signOutEventKey = "session-signed-out";
 
@@ -63,5 +64,5 @@ export function ReduxProvider({
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  return <Provider store={store}>{children}</Provider>;
+  return <Provider store={store}><ChatRealtime />{children}</Provider>;
 }

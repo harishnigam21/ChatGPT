@@ -20,6 +20,7 @@ import {
 import { loginSwitch } from "../redux/slices/Popup";
 import { usePathname, useRouter } from "next/navigation";
 import MessageArea from "./MessageArea";
+import { publishChatSync } from "../realtime/chatSync";
 
 type AgentMode = "auto" | "chat" | "search" | "coding";
 
@@ -200,6 +201,16 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           pinned: newChat.pinned,
           createdAt: newChat.createdAt,
         }));
+        publishChatSync({
+          type: "chat-created",
+          userId: attempt.userId,
+          chat: {
+            _id: newChat._id,
+            title: newChat.title,
+            pinned: newChat.pinned,
+            createdAt: newChat.createdAt,
+          },
+        });
         setPending();
       }
       const result = await sendRequest("api/agent/chat", "POST", {
@@ -221,6 +232,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       }
       if (isCurrent()) {
         dispatch(addTurn({ chatId: attempt.chatId, messages }));
+        publishChatSync({ type: "turn", userId: attempt.userId, chatId: attempt.chatId, messages });
         if (attempt.origin === "/" && window.location.pathname === "/") {
           if (attempt.createdChat) {
             dispatch(setSelectChat({ ...attempt.createdChat, messages }));

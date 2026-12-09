@@ -8,8 +8,9 @@ import toast from "react-hot-toast";
 import useApi from "@/hooks/useApi";
 import { exportChatMarkdown } from "@/utils/exportChat";
 import { addPinChat, deleteChat, renameChat, setUnpinChat, type Chat, type RecentChat } from "../redux/slices/Chat";
-import { useAppDispatch } from "../redux/store";
+import { useAppDispatch, useAppSelector } from "../redux/store";
 import type { Data } from "@/types/data";
+import { publishChatSync } from "../realtime/chatSync";
 
 const actionClass = "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-bgpri focus-visible:outline-1 focus-visible:outline-borderhl disabled:opacity-50";
 
@@ -27,6 +28,7 @@ export default function TitleList({ item, onChange }: {
   const { loading, sendRequest } = useApi<Data<RecentChat | Chat>>();
   const busy = loading || exporting;
   const dispatch = useAppDispatch();
+  const userId = useAppSelector((state) => state.user.userInfo?._id);
   const router = useRouter();
   const active = usePathname().replace(/^\/c(?:=|%3d)/i, "/") === `/${item._id}`;
 
@@ -76,12 +78,14 @@ export default function TitleList({ item, onChange }: {
     }
     if (action === "delete") {
       dispatch(deleteChat(id));
+      if (userId) publishChatSync({ type: "chat-deleted", userId, chatId: id });
       onChange(null, id);
       if (window.location.pathname.replace(/^\/c(?:=|%3d)/i, "/") === `/${id}`) router.replace("/");
     } else if (response.data?.data) {
       const updated = response.data.data;
       if (action === "rename") dispatch(renameChat(updated));
       else dispatch(updated.pinned ? addPinChat(updated) : setUnpinChat(updated));
+      if (userId) publishChatSync({ type: "chat-updated", userId, chat: updated, change: action === "rename" ? "rename" : "pin" });
       onChange(updated, id);
     }
     if (actions.current?.matches(":popover-open")) actions.current.hidePopover();
