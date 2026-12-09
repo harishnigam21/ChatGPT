@@ -35,6 +35,7 @@ export type RequestFn<T = unknown> = (
   retry?: boolean,
   signal?: AbortSignal,
   onDelta?: (delta: string) => void,
+  onPhase?: (phase: "thinking" | "saving") => void,
 ) => Promise<ApiResponse<T>>;
 
 const useApi = <T = unknown>() => {
@@ -66,6 +67,7 @@ const useApi = <T = unknown>() => {
       retry: boolean = true,
       signal?: AbortSignal,
       onDelta?: (delta: string) => void,
+      onPhase?: (phase: "thinking" | "saving") => void,
     ): Promise<ApiResponse<T>> {
       setLoading(true);
       setError(null);
@@ -101,7 +103,7 @@ const useApi = <T = unknown>() => {
         const response = await makeRequest();
         setStatus(response.status);
         const modResponse = response.ok && response.headers.get("content-type")?.includes("application/x-ndjson")
-          ? await readReply<T>(response, onDelta)
+          ? await readReply<T>(response, onDelta, onPhase)
           : await response.json().catch(() => null);
         if (
           response.status === 401 &&
@@ -129,6 +131,7 @@ const useApi = <T = unknown>() => {
               false,
               signal,
               onDelta,
+              onPhase,
             );
           } catch (err) {
             console.error(err);

@@ -2,7 +2,7 @@ const placeholder = "rounded-md bg-white/10";
 
 export default function SessionSkeleton() {
   return (
-    <div role="status" aria-label="Checking your session" className="flex h-screen w-full overflow-hidden">
+    <div role="status" aria-label="Checking your session" className="flex h-dvh w-full overflow-hidden">
       <div aria-hidden="true" className="flex w-12 shrink-0 flex-col border-r border-border p-2 min-[580px]:w-65">
         <div className="flex h-full flex-col motion-safe:animate-pulse">
           <div className={`${placeholder} mb-5 size-6`} />

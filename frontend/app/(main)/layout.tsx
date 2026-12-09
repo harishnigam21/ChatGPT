@@ -5,6 +5,7 @@ import ChatArea from "../components/ChatArea";
 import LoginPopup from "../components/LoginPopup";
 import SideBar from "../components/SideBar";
 import SidebarHistory, { type HistoryPage } from "../components/SidebarHistory";
+import HistorySkeleton from "../components/HistorySkeleton";
 import SessionSkeleton from "../components/SessionSkeleton";
 import { ReduxProvider, type SessionSnapshot } from "../redux/provider";
 import type { Data } from "@/types/data";
@@ -38,15 +39,11 @@ async function SessionLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <ReduxProvider snapshot={snapshot}>
-      <article className="relative w-full h-screen overflow-hidden text-txpri">
+      <article className="relative h-dvh w-full overflow-hidden text-txpri">
         <section className="flex flex-nowrap w-full h-full">
           <SideBar>
             {snapshot.status === "authenticated" && history && (
-              <Suspense fallback={
-                <div role="status" aria-label="Loading chat history" className="space-y-4 p-3 motion-safe:animate-pulse">
-                  {[0, 1, 2, 3].map((row) => <div key={row} className="h-3 w-4/5 rounded bg-white/10" />)}
-                </div>
-              }>
+              <Suspense fallback={<HistorySkeleton />}>
                 <History result={history} />
               </Suspense>
             )}

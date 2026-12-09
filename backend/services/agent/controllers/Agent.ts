@@ -75,6 +75,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         "X-Accel-Buffering": "no",
       });
       res.flushHeaders();
+      res.write(JSON.stringify({ phase: "thinking" }) + "\n");
       const chunks = await graph.stream({ prompt, history }, { signal, streamMode: ["messages", "values"] });
       let firstDelta = true;
       for await (const [mode, value] of chunks) {
@@ -96,6 +97,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       result = await graph.invoke({ prompt, history }, { signal });
     }
     signal.throwIfAborted();
+    if (streamReply) res.write(JSON.stringify({ phase: "saving" }) + "\n");
     console.info("Agent generation", { durationMs: Math.round(performance.now() - generationStarted) });
 
     const { data: turn } = await chat.post("/turn", {

@@ -1,6 +1,6 @@
 "use client";
-import { ArrowUp, ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { ArrowUp, Square } from "lucide-react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
 import toast from "react-hot-toast";
@@ -12,10 +12,12 @@ import {
   Chat,
   Message,
   setPendingTurn,
+  setSelectChat,
+  setTurnPhase,
 } from "../redux/slices/Chat";
 import { loginSwitch } from "../redux/slices/Popup";
 import { usePathname, useRouter } from "next/navigation";
-import Loader from "./Loader";
+import MessageArea from "./MessageArea";
 
 type SendAttempt = {
   requestId: string;
@@ -23,6 +25,7 @@ type SendAttempt = {
   prompt: string;
   origin: string;
   userId: string;
+  createdChat?: Chat;
 };
 
 function routeChatId(pathname: string) {
@@ -33,26 +36,29 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
   const [failed, setFailed] = useState<SendAttempt | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
-  const [switchTextArea, setSwitchTextArea] = useState(false);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
   const pending = useAppSelector((store) => store.chat.pendingTurn);
+  const selectedChat = useAppSelector((store) => store.chat.selectedChat);
   const dispatch = useAppDispatch();
   const store = useAppStore();
   const router = useRouter();
   const pathname = usePathname();
   const { sendRequest } = useApi();
   const [retryingSession, retrySession] = useTransition();
+  const [openingChat, openChat] = useTransition();
   const signedOut = loginStatus === "unauthenticated" || loginStatus === "expired";
   const retryable = failed?.userId === userInfo?._id && failed !== null &&
     (failed.origin === pathname || routeChatId(pathname) === failed.chatId);
-  const sendDisable = !input.trim() || pending !== null;
+  const sendDisable = !input.trim() || pending !== null || openingChat;
+  const showingDraft = pathname === "/" && Boolean(pending?.origin === "/" || openingChat);
+  const canStop = pending && (showingDraft || routeChatId(pathname) === pending.chatId);
 
   async function handleSendMessage(retry?: SendAttempt) {
     if (loginStatus !== "authenticated" || !userInfo) {
       if (signedOut) dispatch(loginSwitch(true));
       return;
     }
-    if (store.getState().chat.pendingTurn) return;
+    if (openingChat || store.getState().chat.pendingTurn) return;
 
     const prompt = retry?.prompt ?? input.trim();
     if (!prompt || prompt.length > 32_000) {
@@ -78,6 +84,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       chatId: attempt.chatId ?? "",
       requestId: attempt.requestId,
       prompt,
+      phase: attempt.chatId ? "processing" : "creating",
+      origin: attempt.origin,
     }));
 
     setPending();
@@ -85,7 +93,6 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     activeRequest.current = controller;
     setFailed(null);
     setInput((draft) => draft.trim() === prompt ? "" : draft);
-    setSwitchTextArea(false);
 
     try {
       if (!attempt.chatId) {
@@ -100,6 +107,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         if (!isCurrent()) return;
 
         attempt.chatId = newChat._id;
+        attempt.createdChat = newChat;
         dispatch(addRecentChat({
           _id: newChat._id,
           title: newChat.title,
@@ -108,22 +116,25 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         }));
         setPending();
       }
-      if (attempt.origin === "/" && window.location.pathname === "/") {
-        router.push(`/${attempt.chatId}`);
-      }
-
       const result = await sendRequest("api/agent/chat", "POST", {
         chatId: attempt.chatId,
         requestId: attempt.requestId,
         prompt,
       }, { Accept: "application/x-ndjson" }, true, true,
       AbortSignal.any([controller.signal, AbortSignal.timeout(95_000)]),
-      (delta) => dispatch(addReplyDelta({ requestId: attempt.requestId, delta })));
+      (delta) => dispatch(addReplyDelta({ requestId: attempt.requestId, delta })),
+      (phase) => dispatch(setTurnPhase({ requestId: attempt.requestId, phase })));
       const messages = (result.data as Data<Message[]> | null)?.data;
       if (!result.success || !messages?.length) {
         throw new Error(result.error || "Could not send the message.");
       }
-      if (isCurrent()) dispatch(addTurn({ chatId: attempt.chatId, messages }));
+      if (isCurrent()) {
+        dispatch(addTurn({ chatId: attempt.chatId, messages }));
+        if (attempt.origin === "/" && window.location.pathname === "/") {
+          if (attempt.createdChat) dispatch(setSelectChat({ ...attempt.createdChat, messages }));
+          openChat(() => router.push(`/${attempt.chatId}`));
+        }
+      }
     } catch (error) {
       const currentUser = store.getState().user.userInfo;
       if (currentUser && currentUser._id !== attempt.userId) return;
@@ -143,15 +154,14 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col overflow-x-hidden pr-1">
+    <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {/* !login header */}
       {signedOut && (
         <article className="flex w-full overflow-hidden justify-between p-0.5">
-          <div className="flex py-2.5 px-1.5 gap-1 rounded-md hover:bg-bgsec active:bg-bgsec items-center cursor-pointer">
+          <div className="flex items-center px-3 py-2.5">
             <h3 className="font-bold">
               {process.env.NEXT_PUBLIC_PROJECT_NAME}
             </h3>
-            <ChevronDown size={14} />
           </div>
           <div className="flex gap-2 items-center whitespace-nowrap">
             <button
@@ -188,16 +198,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )
       )}
-      <article className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-4 pb-5">
-        {children}
-
-        {pending && pathname === "/" && (
-          <div role="status" aria-label="Preparing your message"><Loader size={4} /></div>
-        )}
-        {pending && (!pending.chatId ? pathname === "/" : routeChatId(pathname) === pending.chatId) && (
-          <button type="button" onClick={() => activeRequest.current?.abort()}
-            className="rounded-lg border border-border px-3 py-1 text-sm">Stop</button>
-        )}
+      <article className={`flex min-h-0 w-full flex-1 flex-col items-center gap-3 pb-4 sm:pb-6 ${pathname === "/" && !showingDraft ? "justify-center" : "justify-end"}`}>
+        {showingDraft ? <MessageArea chat={openingChat ? selectedChat : null} draft /> : children}
         {retryable && (
           <button
             type="button"
@@ -209,35 +211,24 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </button>
         )}
         {/* input area */}
-        <div className="px-4 w-full flex flex-col justify-center items-center">
-          <div className="flex flex-col flex-nowrap bg-bgsec border border-borderhl/60 items-center min-w-50 max-w-160 w-full rounded-3xl p-1.5">
-            {switchTextArea && (
-              <div className="p-1 h-fit overflow-hidden w-full">
-                <TextArea
-                  input={input}
-                  setInput={setInput}
-                  setSwitchTextArea={setSwitchTextArea}
-                  handleSendMessage={sendDraft}
-                />
-              </div>
-            )}
-            <div className="flex flex-nowrap justify-between items-center w-full">
-              {!switchTextArea && (
-                <TextArea
-                  input={input}
-                  setInput={setInput}
-                  setSwitchTextArea={setSwitchTextArea}
-                  handleSendMessage={sendDraft}
-                />
-              )}
+        <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
+          <div className="flex w-full flex-col rounded-3xl border border-border bg-bgsec p-2 shadow-lg focus-within:border-borderhl">
+            <div className="flex items-end gap-2">
+              <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} />
               <div className="flex flex-nowrap self-end">
-                <button
+                {canStop ? <button type="button" aria-label="Stop generating" title="Stop generating"
+                  onClick={() => activeRequest.current?.abort()}
+                  className="grid size-9 place-items-center rounded-full border border-borderhl hover:bg-bgpri">
+                  <Square size={14} fill="currentColor" aria-hidden="true" />
+                </button> : <button
+                  type="button"
+                  aria-label="Send message"
                   disabled={sendDisable || loginStatus === "unavailable" || loginStatus === "loading"}
-                  className={`p-2 cursor-pointer ${sendDisable ? "bg-borderhl text-black" : "bg-pri text-white"} rounded-full`}
+                  className="grid size-9 place-items-center rounded-full bg-pri text-white hover:brightness-110 disabled:opacity-40"
                   onClick={sendDraft}
                 >
                   <ArrowUp size={20} strokeWidth={3} />
-                </button>
+                </button>}
               </div>
             </div>
           </div>
@@ -252,47 +243,31 @@ export default ChatArea;
 const TextArea = ({
   input,
   setInput,
-  setSwitchTextArea,
   handleSendMessage,
 }: {
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
-  setSwitchTextArea: React.Dispatch<React.SetStateAction<boolean>>;
   handleSendMessage: () => void;
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (input && textareaRef.current) {
-      textareaRef.current.focus();
-      const length = textareaRef.current.value.length;
-      textareaRef.current.setSelectionRange(length, length);
-    }
-  // Restore the caret only when switching between composer layouts.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
-    }
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${textarea.scrollHeight}px`;
   }, [input]);
   return (
     <textarea
       ref={textareaRef}
       value={input}
-      name="search"
-      id="search"
-      className="outline-none focus:outline-none w-full grow scrollbar-thin scrollbar-thumb-borderhl resize-none max-h-60"
+      name="message"
+      aria-label="Message"
+      className="max-h-48 min-h-9 w-full grow resize-none px-2 py-2 text-sm outline-none scrollbar-thin"
       rows={1}
-      onChange={(e) => {
-        const textarea = e.target;
-        setInput(textarea.value);
-        textarea.style.height = "auto";
-        const isMoreThanOneRow = textarea.scrollHeight > textarea.clientHeight;
-        setSwitchTextArea(isMoreThanOneRow);
-      }}
+      onChange={(event) => setInput(event.target.value)}
       placeholder={`Ask anything`}
       onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (e.key === "Enter" && !e.shiftKey) {
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault();
           handleSendMessage();
         }

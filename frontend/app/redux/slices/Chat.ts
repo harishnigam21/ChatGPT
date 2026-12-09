@@ -21,12 +21,21 @@ export interface RecentChat {
   pinned: boolean;
   createdAt: Date;
 }
+export type TurnPhase = "creating" | "processing" | "thinking" | "saving";
+export type PendingTurn = {
+  chatId: string;
+  requestId: string;
+  prompt: string;
+  origin: string;
+  phase: TurnPhase;
+  reply?: string;
+};
 interface ChatState {
   selectedChat: Chat | null;
   recentChatsList: RecentChat[];
   pinChatsList: RecentChat[];
   historyHydrated: boolean;
-  pendingTurn: { chatId: string; requestId: string; prompt: string; reply?: string } | null;
+  pendingTurn: PendingTurn | null;
   recentMessagesByChat: Record<string, Message[]>;
 }
 const initialState: ChatState = {
@@ -115,6 +124,10 @@ const chatSlice = createSlice({
       const turn = state.pendingTurn;
       if (turn?.requestId === action.payload.requestId) turn.reply = (turn.reply ?? "") + action.payload.delta;
     },
+    setTurnPhase: (state, action: PayloadAction<{ requestId: string; phase: TurnPhase }>) => {
+      const turn = state.pendingTurn;
+      if (turn?.requestId === action.payload.requestId) turn.phase = action.payload.phase;
+    },
     prependMessages: (state, action: PayloadAction<Pick<Chat, "_id" | "messages" | "nextCursor">>) => {
       const chat = state.selectedChat;
       if (chat?._id !== action.payload._id) return;
@@ -166,6 +179,7 @@ export const {
   addRecentChat,
   setPendingTurn,
   addReplyDelta,
+  setTurnPhase,
   prependMessages,
   renameChat,
   addTurn,

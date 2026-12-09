@@ -7,7 +7,6 @@ import { FcGoogle } from "react-icons/fc";
 import { loginSwitch } from "../redux/slices/Popup";
 import { setLoginStatus, setUser } from "../redux/slices/User";
 import { useAppDispatch, useAppSelector } from "../redux/store";
-import Loader from "./Loader";
 
 export default function LoginPopup() {
   const [loading, setLoading] = useState(false);
@@ -77,8 +76,18 @@ export default function LoginPopup() {
           aria-busy={loading}
           disabled={loading}
         >
-          {loading ? <Loader /> : <FcGoogle className="size-6" aria-hidden="true" />}
-          <span className="font-medium">Continue with Google</span>
+          {loading ? (
+            <>
+              <span className="sr-only">Signing in with Google</span>
+              <span aria-hidden="true" className="size-6 rounded-full bg-current opacity-15 motion-safe:animate-pulse" />
+              <span aria-hidden="true" className="h-3 w-32 rounded-full bg-current opacity-15 motion-safe:animate-pulse" />
+            </>
+          ) : (
+            <>
+              <FcGoogle className="size-6" aria-hidden="true" />
+              <span className="font-medium">Continue with Google</span>
+            </>
+          )}
         </button>
         {error && <p role="alert" className="text-center text-sm text-red-300">{error}</p>}
         <button

@@ -5,12 +5,19 @@ import type { Data } from "@/types/data";
 import useApi from "@/hooks/useApi";
 import { useAppDispatch, useAppSelector } from "../redux/store";
 import { prependMessages, type Chat } from "../redux/slices/Chat";
-import Loader from "./Loader";
 import Message from "./Message";
+import ReplySkeleton from "./ReplySkeleton";
 
-export default function MessageArea({ chat }: { chat: Chat }) {
+const phaseLabel = {
+  creating: "Starting conversation",
+  processing: "Preparing your request",
+  thinking: "Thinking",
+  saving: "Saving reply",
+};
+
+export default function MessageArea({ chat, draft = false }: { chat: Chat | null; draft?: boolean }) {
   const pending = useAppSelector(({ chat: state }) =>
-    state.pendingTurn?.chatId === chat._id ? state.pendingTurn : null);
+    draft || state.pendingTurn?.chatId === chat?._id ? state.pendingTurn : null);
   const dispatch = useAppDispatch();
   const { loading, sendRequest } = useApi<Data<Chat>>();
   const [failed, setFailed] = useState(false);
@@ -27,10 +34,10 @@ export default function MessageArea({ chat }: { chat: Chat }) {
     } else if (follow.current) {
       box.scrollTop = box.scrollHeight;
     }
-  }, [chat.messages, pending]);
+  }, [chat?.messages, pending]);
 
   async function loadOlder() {
-    if (!chat.nextCursor || loading) return;
+    if (!chat?.nextCursor || loading) return;
     setFailed(false);
     const response = await sendRequest(`api/chat/${chat._id}?before=${encodeURIComponent(chat.nextCursor)}`, "GET");
     if (!response.success || !response.data?.data) { setFailed(true); return; }
@@ -42,18 +49,21 @@ export default function MessageArea({ chat }: { chat: Chat }) {
     <div ref={viewport} onScroll={(event) => {
       const box = event.currentTarget;
       follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
-    }} className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-3">
-        {chat.nextCursor && <button type="button" onClick={() => void loadOlder()} disabled={loading}
+    }} className="min-h-0 w-full flex-1 overflow-y-auto [overflow-anchor:none]">
+      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end gap-5 px-4 py-5 sm:px-6">
+        {chat?.nextCursor && <button type="button" onClick={() => void loadOlder()} disabled={loading}
           aria-busy={loading} className="self-center rounded border border-border px-3 py-1 text-sm">
-          {loading ? <Loader size={3} /> : failed ? "Retry older messages" : "Load older messages"}
+          {loading ? <span className="block h-4 w-28 rounded bg-current opacity-15 motion-safe:animate-pulse" aria-label="Loading older messages" /> : failed ? "Retry older messages" : "Load older messages"}
         </button>}
-        {chat.messages.map((msg) => <Message msg={msg} key={msg._id} />)}
+        {chat?.messages.map((msg) => <Message msg={msg} key={msg._id} />)}
         {pending && <>
-          <p className="mt-10 max-w-full self-end whitespace-pre-wrap rounded-3xl bg-pri px-4 py-2">{pending.prompt}</p>
+          <p className="max-w-[90%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-pri px-4 py-2.5 text-sm">{pending.prompt}</p>
           {pending.reply
-            ? <div className="whitespace-pre-wrap break-words p-3 text-sm">{pending.reply}</div>
-            : <div role="status" aria-label="Waiting for a reply"><Loader size={4} /></div>}
+            ? <div className="space-y-2 whitespace-pre-wrap break-words px-3 py-2 text-sm">
+                {pending.reply}
+                {pending.phase === "saving" && <p role="status" className="text-xs text-txsec">Saving reply…</p>}
+              </div>
+            : <ReplySkeleton label={phaseLabel[pending.phase]} />}
         </>}
       </div>
     </div>

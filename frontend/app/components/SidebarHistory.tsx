@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { setPinChat, setRecentChat, type RecentChat } from "../redux/slices/Chat";
 import { useAppDispatch, useAppSelector } from "../redux/store";
 import TitleList from "./TitleList";
-import Loader from "./Loader";
+import HistorySkeleton from "./HistorySkeleton";
 
 export type HistoryPage = { recent: RecentChat[]; pinned: RecentChat[]; nextCursor: string | null };
 const empty: HistoryPage = { recent: [], pinned: [], nextCursor: null };
@@ -88,7 +88,7 @@ export default function SidebarHistory({ initial }: { initial: HistoryPage | nul
     setLoading(Boolean(keyword));
     setError(keyword ? false : null);
     setSearchPage(empty);
-    if (keyword) searchTimer.current = window.setTimeout(() => void load(keyword), 250);
+    if (keyword) searchTimer.current = window.setTimeout(() => void load(keyword), 350);
   }
 
   const pinned = hasSearch ? searchPage.pinned : historyHydrated ? pinChatsList : initial?.pinned ?? [];
@@ -109,23 +109,27 @@ export default function SidebarHistory({ initial }: { initial: HistoryPage | nul
   };
 
   return (
-    <div className="space-y-2 p-2" aria-busy={loading}>
-      <label className="flex items-center gap-2 rounded border border-border px-2 py-1">
-        <Search size={14} /><input aria-label="Search chats" placeholder="Search chats" className="min-w-0 w-full bg-transparent text-sm outline-none"
+    <div className="space-y-3 px-2 py-3" aria-busy={loading}>
+      <div className="sticky top-0 z-10 bg-bgpri pb-1">
+        <div className="flex min-h-9 items-center gap-2 rounded-xl border border-border bg-bgsec/70 px-2.5 focus-within:border-borderhl">
+        <Search size={15} className="shrink-0 text-txsec" aria-hidden="true" /><input aria-label="Search chats" placeholder="Search chats" className="min-w-0 w-full bg-transparent text-sm outline-none"
           value={query} maxLength={100} onChange={(event) => search(event.target.value)} />
-      </label>
+        {query && <button type="button" aria-label="Clear search" onClick={() => search("")}
+          className="rounded-md p-1 text-txsec hover:bg-bgpri"><X size={14} /></button>}
+        </div>
+      </div>
       {([
         ["Pinned", pinned, pinnedOpen, setPinnedOpen],
         ["Recent", recent, recentsOpen, setRecentsOpen],
       ] as const).map(([label, items, open, toggle]) => items.length > 0 && (
         <section key={label}>
-          <button type="button" aria-expanded={open} onClick={() => toggle({ open: !open, path: pathname })} className="flex items-center gap-1 p-1 text-sm">
+          <button type="button" aria-expanded={open || hasSearch} onClick={() => toggle({ open: !open, path: pathname })} className="flex items-center gap-1.5 px-1 pb-2 text-xs font-medium text-txsec">
             <ChevronRight size={14} className={open || hasSearch ? "rotate-90" : ""} />{label}
           </button>
           {(open || hasSearch) && <ul>{items.map((item) => <TitleList key={item._id} item={item} onChange={onChange} />)}</ul>}
         </section>
       ))}
-      {loading && <div role="status" aria-label="Loading chat history"><Loader size={4} /></div>}
+      {loading && <HistorySkeleton label={hasSearch ? "Searching chats" : "Loading chat history"} />}
       {!loading && !error && !pinned.length && !recent.length && <p className="text-sm text-txsec">{hasSearch ? "No matching chats." : "No saved chats yet."}</p>}
       {error && <div role="alert" className="text-sm"><p>Couldn&apos;t load chat history.</p>
         <button onClick={() => void load(q)} type="button" className="underline">Retry</button>

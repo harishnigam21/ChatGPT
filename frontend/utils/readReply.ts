@@ -1,4 +1,8 @@
-export async function readReply<T>(response: Response, onDelta?: (delta: string) => void): Promise<T> {
+export async function readReply<T>(
+  response: Response,
+  onDelta?: (delta: string) => void,
+  onPhase?: (phase: "thinking" | "saving") => void,
+): Promise<T> {
   if (!response.body) throw new Error("The reply stream was empty.");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -10,6 +14,7 @@ export async function readReply<T>(response: Response, onDelta?: (delta: string)
     const event = JSON.parse(line);
     if (typeof event.error === "string") throw new Error(event.error);
     if (typeof event.delta === "string") onDelta?.(event.delta);
+    if (event.phase === "thinking" || event.phase === "saving") onPhase?.(event.phase);
     if (Array.isArray(event.data)) result = event as T;
   }
 

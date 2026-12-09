@@ -9,7 +9,6 @@ import useApi from "@/hooks/useApi";
 import { addPinChat, deleteChat, renameChat, setUnpinChat, type RecentChat } from "../redux/slices/Chat";
 import { useAppDispatch } from "../redux/store";
 import type { Data } from "@/types/data";
-import Loader from "./Loader";
 
 export default function TitleList({ item, onChange }: {
   item: RecentChat;
@@ -56,7 +55,7 @@ export default function TitleList({ item, onChange }: {
         </Link>
         <button type="button" onClick={() => setOpen(!open)} disabled={loading}
           aria-label={`Actions for ${item.title}`} aria-expanded={open} className="rounded p-1 hover:bg-bgpri">
-          {loading ? <Loader size={3} /> : <Ellipsis size={16} />}
+          {loading ? <span aria-hidden="true" className="block size-4 rounded bg-current opacity-15 motion-safe:animate-pulse" /> : <Ellipsis size={16} />}
         </button>
       </div>
       {open && <div className="flex flex-wrap gap-1 pb-1 text-xs" onKeyDown={(event) => {
