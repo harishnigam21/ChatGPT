@@ -26,7 +26,7 @@ export default memo(function Message({ msg }: { msg: ChatMessage }) {
       </div>}
       <div className="space-y-3">
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
-          pre: ({ children }) => <div className="max-w-full overflow-x-auto">{children}</div>,
+          pre: ({ children }) => <div className="app-scrollbar max-w-full overflow-x-auto">{children}</div>,
           code({ className, children, ...props }) {
             const language = /language-([\w-]+)/.exec(className ?? "")?.[1];
             return language
@@ -39,7 +39,7 @@ export default memo(function Message({ msg }: { msg: ChatMessage }) {
           h1: ({ children }) => <h1 className="text-2xl font-semibold">{children}</h1>,
           h2: ({ children }) => <h2 className="text-xl font-semibold">{children}</h2>,
           h3: ({ children }) => <h3 className="text-lg font-semibold">{children}</h3>,
-          table: ({ children }) => <div className="overflow-x-auto"><table className="w-full [&_td]:border [&_td]:border-border [&_td]:p-2 [&_th]:border [&_th]:border-border [&_th]:p-2">{children}</table></div>,
+          table: ({ children }) => <div className="app-scrollbar overflow-x-auto"><table className="w-full [&_td]:border [&_td]:border-border [&_td]:p-2 [&_th]:border [&_th]:border-border [&_th]:p-2">{children}</table></div>,
           img: ({ src, alt }) => typeof src === "string" ? <ImagePreview src={src} alt={alt ?? ""} className="my-2 aspect-video max-w-md rounded-lg" /> : null,
         }}>{msg.content}</ReactMarkdown>
       </div>

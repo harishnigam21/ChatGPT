@@ -262,7 +262,7 @@ const TextArea = ({
       value={input}
       name="message"
       aria-label="Message"
-      className="max-h-48 min-h-9 w-full grow resize-none px-2 py-2 text-sm outline-none scrollbar-thin"
+      className="app-scrollbar max-h-48 min-h-9 w-full grow resize-none px-2 py-2 text-sm outline-none"
       rows={1}
       onChange={(event) => setInput(event.target.value)}
       placeholder={`Ask anything`}

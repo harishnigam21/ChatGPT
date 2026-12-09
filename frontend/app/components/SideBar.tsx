@@ -88,7 +88,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
           className="flex shrink-0 items-center gap-2 rounded-lg p-2 hover:bg-bgsec">
           <PenSquare size={18} className="shrink-0" /><span className={`text-sm ${expanded}`}>New chat</span>
         </Link>
-        <div className={`min-h-0 flex-1 overflow-y-auto ${expanded}`}>{loginStatus === "authenticated" && children}</div>
+        <div className={`app-scrollbar app-scrollbar--stable min-h-0 flex-1 overflow-y-auto overscroll-y-contain ${expanded}`}>{loginStatus === "authenticated" && children}</div>
         <div className="mt-auto border-t border-border p-1">
           {userInfo && loginStatus === "authenticated" ? (
             <div className="flex flex-wrap items-center justify-between gap-2">

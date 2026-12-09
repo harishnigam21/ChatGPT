@@ -14,5 +14,5 @@ for (const [language, grammar] of Object.entries({ javascript, typescript, pytho
 const aliases: Record<string, string> = { js: "javascript", ts: "typescript", py: "python", sh: "bash", shell: "bash" };
 
 export default function CodeBlock({ language, code }: { language: string; code: string }) {
-  return <Highlighter PreTag="div" language={aliases[language] ?? language} style={vscDarkPlus}>{code}</Highlighter>;
+  return <Highlighter PreTag="div" className="app-scrollbar" language={aliases[language] ?? language} style={vscDarkPlus}>{code}</Highlighter>;
 }

@@ -25,6 +25,46 @@ button:disabled {
   box-sizing: border-box;
 }
 
+.app-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #626974 transparent;
+}
+
+.app-scrollbar:hover,
+.app-scrollbar:focus-within {
+  scrollbar-color: #8a929e transparent;
+}
+
+.app-scrollbar--stable {
+  scrollbar-gutter: stable;
+}
+
+@supports not (scrollbar-width: thin) {
+  .app-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .app-scrollbar::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: #626974 padding-box;
+  }
+
+  .app-scrollbar:hover::-webkit-scrollbar-thumb,
+  .app-scrollbar:focus-within::-webkit-scrollbar-thumb {
+    background-color: #8a929e;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-scrollbar,
+  .app-scrollbar:hover,
+  .app-scrollbar:focus-within {
+    scrollbar-color: auto;
+  }
+}
+
 @keyframes HorizontalBarAnimation {
   0% {
     transform: translateX(0);

@@ -46,10 +46,10 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
   }
 
   return (
-    <div ref={viewport} onScroll={(event) => {
+    <div ref={viewport} tabIndex={0} role="region" aria-label="Conversation" onScroll={(event) => {
       const box = event.currentTarget;
       follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
-    }} className="min-h-0 w-full flex-1 overflow-y-auto [overflow-anchor:none]">
+    }} className="app-scrollbar app-scrollbar--stable min-h-0 w-full flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-1 focus-visible:outline-inset focus-visible:outline-borderhl [overflow-anchor:none]">
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end gap-5 px-4 py-5 sm:px-6">
         {chat?.nextCursor && <button type="button" onClick={() => void loadOlder()} disabled={loading}
           aria-busy={loading} className="self-center rounded border border-border px-3 py-1 text-sm">
