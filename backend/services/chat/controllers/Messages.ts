@@ -8,7 +8,18 @@ import { getServerError } from "../utils/serverError";
 const validRequestId = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
-const messageFields = "_id chatId role content images";
+const messageFields = "_id chatId role content images sources";
+
+function validSources(value: unknown) {
+  return Array.isArray(value) && value.length <= 8 && value.every((source) => {
+    if (!source || typeof source !== "object") return false;
+    const item = source as Record<string, unknown>;
+    return typeof item.title === "string" && item.title.trim().length <= 200 &&
+      typeof item.url === "string" && /^https?:\/\//i.test(item.url) && item.url.length <= 2048 &&
+      (item.snippet === undefined || (typeof item.snippet === "string" && item.snippet.length <= 500)) &&
+      (item.publishedDate === undefined || (typeof item.publishedDate === "string" && item.publishedDate.length <= 80));
+  });
+}
 
 export async function getTurn(req: AuthRequest, res: Response) {
   const { id, requestId } = req.params;
@@ -66,13 +77,14 @@ export async function saveMemorySummary(req: AuthRequest, res: Response) {
 }
 
 export async function saveTurn(req: AuthRequest, res: Response) {
-  const { chatId, requestId, prompt, response, images } = req.body ?? {};
+  const { chatId, requestId, prompt, response, images, sources } = req.body ?? {};
   if (
     typeof chatId !== "string" || !isObjectIdOrHexString(chatId) ||
     !validRequestId(requestId) ||
     typeof prompt !== "string" || !prompt.trim() || prompt.length > 32_000 ||
     typeof response !== "string" || !response.trim() ||
-    (images != null && (!Array.isArray(images) || images.some((image) => typeof image !== "string")))
+    (images != null && (!Array.isArray(images) || images.some((image) => typeof image !== "string"))) ||
+    (sources != null && !validSources(sources))
   ) {
     return res.status(400).json({ message: "Invalid chat turn" });
   }
@@ -97,11 +109,11 @@ export async function saveTurn(req: AuthRequest, res: Response) {
       await Chat.updateOne({ _id: chatId, userId }, { $inc: { historyVersion: 1 } }, { session });
       const saved = await Message.insertMany([
         { chatId, requestId, role: "user", content: prompt },
-        { chatId, requestId, role: "ai", content: response, images },
+        { chatId, requestId, role: "ai", content: response, images, sources: sources ?? [] },
       ], { session });
       return {
         status: 201,
-        data: saved.map(({ _id, chatId, role, content, images }) => ({ _id, chatId, role, content, images })),
+        data: saved.map(({ _id, chatId, role, content, images, sources }) => ({ _id, chatId, role, content, images, sources })),
       };
     });
     if (result.data) return res.status(result.status).json({ data: result.data });

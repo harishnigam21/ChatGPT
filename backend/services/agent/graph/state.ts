@@ -1,13 +1,23 @@
 import { Annotation } from "@langchain/langgraph";
 import type { HistoryMessage } from "../config/memory";
 
+export type SearchSource = {
+  title: string;
+  url: string;
+  snippet?: string;
+  publishedDate?: string;
+};
+export type AgentMode = "auto" | "chat" | "search" | "coding";
+
 export const agentState = Annotation.Root({
   prompt: Annotation<string>(),
+  mode: Annotation<AgentMode>(),
   history: Annotation<HistoryMessage[]>(),
   memorySummary: Annotation<string>(),
   aiResponse: Annotation<string>(),
   agent: Annotation<"chat" | "search" | "coding">(),
   searchResults: Annotation<any[]>(),
+  sources: Annotation<SearchSource[]>(),
   images: Annotation<string[]>(),
 });
 

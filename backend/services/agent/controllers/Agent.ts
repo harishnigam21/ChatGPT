@@ -4,7 +4,7 @@ import { graph } from "../graph/graph";
 import { AuthRequest } from "../types/AuthRequest";
 import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
-import type { AgentState } from "../graph/state";
+import type { AgentMode, AgentState } from "../graph/state";
 
 function visibleText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -15,7 +15,8 @@ function visibleText(content: unknown): string {
 }
 
 export const Agent = async (req: AuthRequest, res: Response) => {
-  const { chatId, requestId, prompt } = req.body ?? {};
+  const { chatId, requestId, prompt, mode } = req.body ?? {};
+  const selectedMode: AgentMode = mode === undefined ? "auto" : mode;
   if (
     typeof chatId !== "string" ||
     !/^[0-9a-f]{24}$/i.test(chatId) ||
@@ -23,7 +24,8 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId) ||
     typeof prompt !== "string" ||
     !prompt.trim() ||
-    prompt.length > 32_000
+    prompt.length > 32_000 ||
+    !["auto", "chat", "search", "coding"].includes(selectedMode)
   ) {
     return res.status(400).json({ message: "Invalid chat ID, request ID or prompt" });
   }
@@ -115,6 +117,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       res.write(JSON.stringify({ phase: "thinking" }) + "\n");
       const chunks = await graph.stream({
         prompt,
+        mode: selectedMode,
         history: memory.history,
         memorySummary: memory.summary,
       }, { signal, streamMode: ["messages", "values"] });
@@ -137,6 +140,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     } else {
       result = await graph.invoke({
         prompt,
+        mode: selectedMode,
         history: memory.history,
         memorySummary: memory.summary,
       }, { signal });
@@ -153,6 +157,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       requestId,
       prompt,
       response: reply,
+      sources: result.sources,
       images: result.images,
     }, { headers: { "X-Agent-Write-Secret": secret } });
     if (streamReply) return res.end(JSON.stringify(turn) + "\n");

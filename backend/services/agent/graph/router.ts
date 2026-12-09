@@ -6,6 +6,7 @@ export const router = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
+  if (state.mode && state.mode !== "auto") return { agent: state.mode };
   const model = await getModel("router");
   const prompt = `You are an intent-classification router for an AI assistant network. Your sole task is to analyze the user's input context and select the single most appropriate agent to handle the request.
 

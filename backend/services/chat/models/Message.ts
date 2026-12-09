@@ -4,8 +4,15 @@ export interface IMessage {
   role: "ai" | "user";
   content: string;
   images: string[];
+  sources: MessageSource[];
   requestId?: string;
   createdAt: Date;
+}
+export interface MessageSource {
+  title: string;
+  url: string;
+  snippet?: string;
+  publishedDate?: string;
 }
 const messageSchema = new mongoose.Schema<IMessage>(
   {
@@ -27,6 +34,16 @@ const messageSchema = new mongoose.Schema<IMessage>(
     images: {
       type: [String],
       default: null,
+    },
+    sources: {
+      type: [{
+        _id: false,
+        title: { type: String, required: true, maxlength: 200 },
+        url: { type: String, required: true, maxlength: 2048 },
+        snippet: { type: String, maxlength: 500 },
+        publishedDate: { type: String, maxlength: 80 },
+      }],
+      default: [],
     },
     requestId: String,
   },

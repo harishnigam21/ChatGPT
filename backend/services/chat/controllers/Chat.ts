@@ -170,7 +170,7 @@ export const getChat = async (req: AuthRequest, res: Response) => {
     const cursor = parseCursor(req.query.before);
     if (req.query.before !== undefined && !cursor) return res.status(400).json({ message: "Invalid message cursor" });
     const rows = await Message.find({ chatId: chatExist._id, ...(cursor && { $or: cursor }) })
-      .select("chatId role content images createdAt")
+      .select("chatId role content images sources createdAt")
       .sort({ createdAt: -1, _id: -1 })
       .limit(41)
       .lean();

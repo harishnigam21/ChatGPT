@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUp, CircleAlert, Square } from "lucide-react";
+import { ArrowUp, CircleAlert, Globe2, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
@@ -21,12 +21,15 @@ import { loginSwitch } from "../redux/slices/Popup";
 import { usePathname, useRouter } from "next/navigation";
 import MessageArea from "./MessageArea";
 
+type AgentMode = "auto" | "chat" | "search" | "coding";
+
 type SendAttempt = {
   requestId: string;
   chatId: string | null;
   prompt: string;
   origin: string;
   userId: string;
+  mode: AgentMode;
   createdChat?: Chat;
 };
 
@@ -51,6 +54,7 @@ function routeChatId(pathname: string) {
 
 function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
+  const [mode, setMode] = useState<AgentMode>("auto");
   const [retryIn, setRetryIn] = useState(0);
   const cooldown = useRef(0);
   const [failure, setFailure] = useState<{ attempt: SendAttempt; message: string; code?: string; retryable: boolean; stopped: boolean } | null>(null);
@@ -146,6 +150,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       prompt,
       origin: pathname,
       userId: userInfo._id,
+      mode,
     };
     const isCurrent = () =>
       store.getState().user.userInfo?._id === attempt.userId &&
@@ -198,6 +203,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         chatId: attempt.chatId,
         requestId: attempt.requestId,
         prompt,
+          mode: attempt.mode,
       }, { Accept: "application/x-ndjson" }, true, true,
       AbortSignal.any([controller.signal, AbortSignal.timeout(95_000)]),
       (delta) => dispatch(addReplyDelta({ requestId: attempt.requestId, delta })),
@@ -336,7 +342,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           )}
           <div className="flex w-full flex-col rounded-3xl border border-border bg-bgsec p-2 shadow-lg focus-within:border-borderhl">
             <div className="flex items-end gap-2">
-              <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} textareaRef={composerRef} />
+              <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} textareaRef={composerRef}
+                placeholder={mode === "search" ? "Search the web" : "Ask anything"} />
               <div className="flex flex-nowrap self-end">
                 {canStop ? <button type="button" aria-label="Stop generating" title="Stop generating"
                   onClick={() => activeRequest.current?.abort()}
@@ -353,6 +360,17 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                 </button>}
               </div>
             </div>
+            <div className="mt-1 flex items-center px-1">
+              <button type="button" aria-pressed={mode === "search"}
+                aria-label={mode === "search" ? "Disable web search" : "Enable web search"}
+                onClick={() => setMode((current) => current === "search" ? "auto" : "search")}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${mode === "search"
+                  ? "border-borderhl bg-bgpri text-txpri"
+                  : "border-transparent text-txsec hover:border-border hover:bg-bgpri hover:text-txpri"}`}>
+                <Globe2 size={14} aria-hidden="true" />
+                {mode === "search" ? "Web search on" : "Search web"}
+              </button>
+            </div>
           </div>
         </div>
       </article>
@@ -367,11 +385,13 @@ const TextArea = ({
   setInput,
   handleSendMessage,
   textareaRef,
+  placeholder,
 }: {
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
   handleSendMessage: () => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  placeholder: string;
 }) => {
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -388,7 +408,7 @@ const TextArea = ({
       className="app-scrollbar max-h-48 min-h-9 w-full grow resize-none px-2 py-2 text-sm outline-none"
       rows={1}
       onChange={(event) => setInput(event.target.value)}
-      placeholder={`Ask anything`}
+      placeholder={placeholder}
       onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault();

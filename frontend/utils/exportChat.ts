@@ -28,7 +28,18 @@ export async function exportChatMarkdown(loadPage: (before?: string) => Promise<
         return [];
       }
     });
-    return [`## ${message.role === "ai" ? "Assistant" : "You"}`, message.content, ...attachments].join("\n\n");
+    const sources = (message.sources ?? []).flatMap((source) => {
+      try {
+        const url = new URL(source.url);
+        return url.protocol === "https:" || url.protocol === "http:"
+          ? [`[${source.title || url.hostname}](<${url.href}>)`]
+          : [];
+      } catch {
+        return [];
+      }
+    });
+    return [`## ${message.role === "ai" ? "Assistant" : "You"}`, message.content, ...attachments,
+      ...(sources.length ? ["### Sources", ...sources] : [])].join("\n\n");
   }));
 
   const filename = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").slice(0, 80).replace(/[. ]+$/, "");

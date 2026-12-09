@@ -2,10 +2,10 @@
 
 import dynamic from "next/dynamic";
 import { isValidElement, memo, useRef, useState, type ReactNode } from "react";
-import { Pencil } from "lucide-react";
+import { ExternalLink, Globe2, Pencil } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Message as ChatMessage } from "../redux/slices/Chat";
+import type { ChatSource, Message as ChatMessage } from "../redux/slices/Chat";
 import ImagePreview from "./ImagePreview";
 import CopyButton from "./CopyButton";
 import ShareButton from "./ShareButton";
@@ -50,12 +50,47 @@ function CopyableCode({ language, code }: { language?: string; code: string }) {
   );
 }
 
+function sourceHost(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function SourceList({ sources }: { sources: ChatSource[] }) {
+  if (!sources.length) return null;
+  return (
+    <section aria-label="Sources" className="mt-4 border-t border-border/70 pt-3">
+      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-txsec">
+        <Globe2 size={13} aria-hidden="true" />Sources
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {sources.map((source, index) => (
+          <a key={`${source.url}-${source.title}-${index}`} href={source.url} target="_blank" rel="noopener noreferrer"
+            className="group min-w-0 rounded-xl border border-border bg-bgsec/45 px-3 py-2.5 transition-colors hover:border-borderhl hover:bg-bgsec">
+            <div className="flex items-start gap-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm text-txpri">{source.title}</span>
+                <span className="mt-0.5 block truncate text-xs text-txsec">{sourceHost(source.url)}</span>
+              </span>
+              <ExternalLink size={14} className="mt-0.5 shrink-0 text-txsec transition-colors group-hover:text-txpri" aria-hidden="true" />
+            </div>
+            {source.snippet && <span className="mt-2 block max-h-10 overflow-hidden text-xs leading-5 text-txsec">{source.snippet}</span>}
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default memo(function Message({ msg }: { msg: ChatMessage }) {
   const [preview, setPreview] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const { revealed, handlers } = useCopyLongPress();
   const images = msg.images ?? [];
+  const sources = msg.sources ?? [];
   const assistant = msg.role === "ai";
   const copyText = () => renderedMessageText(body.current);
   function editMessage() {
@@ -97,6 +132,7 @@ export default memo(function Message({ msg }: { msg: ChatMessage }) {
             img: ({ src, alt }) => typeof src === "string" ? <ImagePreview src={src} alt={alt ?? ""} className="my-2 aspect-video max-w-md rounded-lg" /> : null,
           }}>{msg.content}</ReactMarkdown>
         </div>
+        {assistant && <SourceList sources={sources} />}
       </div>
       {msg.content && (
         <div className={`copy-tools mt-1 flex gap-0.5 ${assistant ? "justify-start" : "justify-end"}`}>

@@ -22,6 +22,10 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
     status, code, message, retryable, retryAfterSeconds, ...diagnostic,
   });
 
+  if (upstreamCode === "web_search_unavailable" || /web search is currently unavailable/i.test(message)) {
+    return failure(503, "web_search_unavailable", "Web search is currently unavailable. Try again or turn off Search web to continue without live sources.");
+  }
+
   if (timedOut || upstreamStatus === 504 || upstreamStatus === 408 ||
       upstreamCode === "ETIMEDOUT" || upstreamCode === "ECONNABORTED") {
     return failure(504, "reply_timeout", "The request timed out. Your message is still here.");

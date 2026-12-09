@@ -6,6 +6,13 @@ export interface Message {
   role: "ai" | "user";
   content: string;
   images: string[];
+  sources?: ChatSource[];
+}
+export interface ChatSource {
+  title: string;
+  url: string;
+  snippet?: string;
+  publishedDate?: string;
 }
 export interface Chat {
   _id: string;
