@@ -22,7 +22,7 @@ export default function ImagePreview({ src, alt, className, eager = false, fallb
 
   return (
     <span className={`relative grid place-items-center overflow-hidden bg-bgsec ${className}`}>
-      {state === "pending" && <span aria-hidden="true" className="absolute inset-0 bg-white/10 motion-safe:animate-pulse" />}
+      {state === "pending" && <span aria-hidden="true" className="absolute inset-0 bg-white/10 animate-pulse" />}
       {state === "failed" ? <ImageOff size={16} aria-label="Image unavailable" />
         : /* eslint-disable-next-line @next/next/no-img-element */
         <img key={activeSrc} src={activeSrc} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async"

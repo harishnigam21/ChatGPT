@@ -2,12 +2,17 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { getModel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
+import { invokeWithFallback } from "../utils/modelInvoke";
 
 export const codingAgent = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
-  const model = await getModel("coding", { multimodal: state.attachments?.some((attachment) => attachment.kind === "image" && attachment.imageUrl) });
+  const hasImageAttachment = state.attachments?.some((attachment) => attachment.kind === "image" && attachment.imageUrl) ?? false;
+  const model = await getModel("coding", {
+    multimodal: hasImageAttachment,
+    preference: state.modelPreference,
+  });
   const systemPrompt =
     "You are AI Bot, an Intelligent AI coding assistant, answer the question resourcefully, no bulk response and provide code if requires";
   const messages: (SystemMessage | HumanMessage | AIMessage)[] = [new SystemMessage(systemPrompt)];
@@ -25,7 +30,15 @@ export const codingAgent = async (
   messages.push(imageBlocks.length
     ? new HumanMessage({ content: [{ type: "text", text: state.prompt }, ...imageBlocks] })
     : new HumanMessage(state.prompt));
-  const response = await (model as any).invoke(messages, config);
+  const fallback = state.modelPreference === "detailed" && !hasImageAttachment
+    ? await getModel("coding", { preference: "fast" })
+    : null;
+  const response = await invokeWithFallback<any>({
+    primary: () => (model as any).invoke(messages, config),
+    fallback: () => (fallback as any).invoke(messages, config),
+    enabled: fallback !== null,
+    label: "Detailed coding model",
+  });
 
   return { ...state, aiResponse: response.content };
 };

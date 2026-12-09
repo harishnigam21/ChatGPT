@@ -79,8 +79,8 @@ export default function LoginPopup() {
           {loading ? (
             <>
               <span className="sr-only">Signing in with Google</span>
-              <span aria-hidden="true" className="size-6 rounded-full bg-current opacity-15 motion-safe:animate-pulse" />
-              <span aria-hidden="true" className="h-3 w-32 rounded-full bg-current opacity-15 motion-safe:animate-pulse" />
+              <span aria-hidden="true" className="size-6 rounded-full bg-current opacity-15 animate-pulse" />
+              <span aria-hidden="true" className="h-3 w-32 rounded-full bg-current opacity-15 animate-pulse" />
             </>
           ) : (
             <>

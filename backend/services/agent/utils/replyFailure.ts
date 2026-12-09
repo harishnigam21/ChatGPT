@@ -8,12 +8,19 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
   const outer = record(error);
   const cause = record(outer.cause);
   const response = record(outer.response ?? cause.response);
-  const body = record(outer.error ?? cause.error ?? record(response.data).error);
-  const upstreamCode = body.code ?? body.type ?? outer.code ?? cause.code;
-  const message = [body.message, outer.message, cause.message].filter((item) => typeof item === "string").join(" ");
+  const responseData = record(response.data);
+  const providerData = record(outer.data ?? cause.data ?? responseData);
+  const providerError = record(providerData.error);
+  const body = record(outer.error ?? cause.error ?? (Object.keys(providerError).length ? providerError : providerData));
+  const upstreamCode = body.status ?? body.code ?? body.type ?? providerData.status ?? outer.code ?? cause.code;
+  const message = [body.message, providerData.message, outer.message, cause.message, body.status]
+    .filter((item) => typeof item === "string").join(" ");
   const statusPrefix = /^(402|413|429|503|504)\b/.exec(message.trim());
-  const upstreamStatus = outer.status ?? response.status ?? cause.status ??
-    (statusPrefix ? Number(statusPrefix[1]) : undefined);
+  const rawStatus = [outer.status, outer.statusCode, response.status, cause.status, cause.statusCode, body.code, providerData.code]
+    .find((value) => typeof value === "number" || (typeof value === "string" && /^\d{3}$/.test(value)));
+  const upstreamStatus = rawStatus !== undefined
+    ? Number(rawStatus)
+    : statusPrefix ? Number(statusPrefix[1]) : undefined;
   const diagnostic = {
     upstreamStatus: typeof upstreamStatus === "number" ? upstreamStatus : undefined,
     upstreamCode: typeof upstreamCode === "string" && /^[a-z0-9_-]{1,64}$/i.test(upstreamCode) ? upstreamCode : undefined,
@@ -31,7 +38,10 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
     return failure(504, "reply_timeout", "The request timed out. Your message is still here.");
   }
   if (stage === "generation") {
-    if (upstreamStatus === 402 || ["insufficient_quota", "insufficient_credits", "billing_hard_limit_reached", "budget_exceeded"].includes(String(upstreamCode)) ||
+    if (/fetch failed|network error|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i.test(message)) {
+      return failure(503, "ai_provider_unreachable", "The selected AI model could not be reached. Switch models or try again in a moment.");
+    }
+    if (upstreamStatus === 402 || ["insufficient_quota", "insufficient_credits", "billing_hard_limit_reached", "budget_exceeded", "RESOURCE_EXHAUSTED"].includes(String(upstreamCode)) ||
         /insufficient (?:credits?|quota)|(?:credit|spend(?:ing)?|billing) limit|out of credits?|credit balance (?:is )?(?:too low|exhausted)|quota (?:is )?exhausted|payment required/i.test(message)) {
       return failure(402, "ai_quota_exhausted", "The AI provider’s credits, quota, or spending limit has been reached. Contact the app administrator to restore access.", false);
     }

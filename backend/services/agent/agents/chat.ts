@@ -6,13 +6,18 @@ import {
 } from "@langchain/core/messages";
 import { getModel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
+import { invokeWithFallback } from "../utils/modelInvoke";
 
 export const chatAgent = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
   const attachments = state.attachments ?? [];
-  const model = await getModel("chat", { multimodal: attachments.some((attachment) => attachment.kind === "image" && attachment.imageUrl) });
+  const hasImageAttachment = attachments.some((attachment) => attachment.kind === "image" && attachment.imageUrl);
+  const model = await getModel("chat", {
+    multimodal: hasImageAttachment,
+    preference: state.modelPreference,
+  });
 
 
   const systemPrompt = `
@@ -76,7 +81,15 @@ Answer the user's question using the information above. Treat attached documents
     : new HumanMessage(requestText));
 
 
-  const response = await (model as any).invoke(messages, config);
+  const fallback = state.modelPreference === "detailed" && !hasImageAttachment
+    ? await getModel("chat", { preference: "fast" })
+    : null;
+  const response = await invokeWithFallback<any>({
+    primary: () => (model as any).invoke(messages, config),
+    fallback: () => (fallback as any).invoke(messages, config),
+    enabled: fallback !== null,
+    label: "Detailed chat model",
+  });
 
   return {
     ...state,

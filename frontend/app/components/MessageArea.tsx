@@ -125,7 +125,7 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
         <div ref={transcript} className="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-end gap-5 px-4 py-5 sm:px-6">
           {chat?.nextCursor && <button type="button" onClick={() => void loadOlder()} disabled={loading}
             aria-busy={loading} className="h-8 self-center rounded border border-border px-3 text-sm">
-            {loading ? <span className="block h-4 w-28 rounded bg-current opacity-15 motion-safe:animate-pulse" aria-label="Loading older messages" /> : failed ? "Retry older messages" : "Load older messages"}
+            {loading ? <span className="block h-4 w-28 rounded bg-current opacity-15 animate-pulse" aria-label="Loading older messages" /> : failed ? "Retry older messages" : "Load older messages"}
           </button>}
           {chat?.messages.map((msg) => {
             const turnId = msg.turnId ?? msg.requestId;

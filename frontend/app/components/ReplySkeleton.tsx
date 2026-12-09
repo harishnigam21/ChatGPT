@@ -8,7 +8,7 @@ export default function ReplySkeleton({ label }: { label: string }) {
       </span>
       <div className="min-w-0 flex-1 space-y-3 rounded-2xl border border-border bg-bgsec/50 px-4 py-3">
         <p className="text-sm font-medium text-txsec">{label}</p>
-        <div aria-hidden="true" className="space-y-2.5 motion-safe:animate-pulse">
+        <div aria-hidden="true" className="space-y-2.5 animate-pulse">
           <div className="h-2.5 w-full rounded-full bg-current opacity-10" />
           <div className="h-2.5 w-4/5 rounded-full bg-current opacity-10" />
           <div className="h-2.5 w-1/2 rounded-full bg-current opacity-10" />

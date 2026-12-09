@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, Ellipsis, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Download, Ellipsis, LoaderCircle, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import useApi from "@/hooks/useApi";
 import { exportChatMarkdown } from "@/utils/exportChat";
@@ -124,14 +124,14 @@ export default function TitleList({ item, onChange }: {
   }
 
   return (
-    <li aria-busy={busy} className={`relative rounded-lg px-2 py-1 ${active ? "bg-bgsec" : "hover:bg-bgsec"}`}>
+    <li aria-busy={busy} className={`relative rounded-lg px-2 py-1 transition-opacity duration-200 ${busy ? "opacity-70" : ""} ${active ? "bg-bgsec" : "hover:bg-bgsec"}`}>
       <div className="flex items-center gap-1">
         <Link href={`/${item._id}`} aria-current={active ? "page" : undefined} className="min-w-0 grow truncate py-1 text-sm">
           {item.title}
         </Link>
         <button type="button" onClick={(event) => toggleActions(event.currentTarget)} disabled={busy}
           aria-label={`Actions for ${item.title}`} aria-expanded={open} aria-controls={actionsId} className="rounded p-1 hover:bg-bgpri">
-          {busy ? <span aria-hidden="true" className="block size-4 rounded bg-current opacity-15 motion-safe:animate-pulse" /> : <Ellipsis size={16} />}
+          {busy ? <span aria-hidden="true" className="block size-4 rounded bg-current opacity-15 animate-pulse" /> : <Ellipsis size={16} />}
         </button>
       </div>
       <div
@@ -142,24 +142,27 @@ export default function TitleList({ item, onChange }: {
         className="fixed inset-auto m-0 w-44 max-w-[calc(100vw-1rem)] rounded-xl border border-borderhl bg-bgsec p-1 text-sm text-txpri shadow-xl"
       >
         <button type="button" disabled={busy} onClick={() => void mutate("pin")} className={actionClass}>
-          {item.pinned ? <PinOff size={15} /> : <Pin size={15} />}{item.pinned ? "Unpin" : "Pin"}
+          {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : item.pinned ? <PinOff size={15} /> : <Pin size={15} />}{item.pinned ? "Unpin" : "Pin"}
         </button>
         <button type="button" disabled={busy} onClick={() => {
           actions.current?.hidePopover();
           setEditing(true);
           setTitle(item.title);
-        }} className={actionClass}><Pencil size={15} />Rename</button>
+        }} className={actionClass}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Pencil size={15} />}Rename</button>
         <button type="button" disabled={busy} onClick={() => void downloadChat()} className={actionClass}>
-          <Download size={15} />
+          {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} />}
           {exporting ? "Exporting…" : "Export Markdown"}
         </button>
-        <button type="button" disabled={busy} onClick={() => void mutate("delete")} className={`${actionClass} text-red-300`}><Trash2 size={15} />Delete</button>
+        <button type="button" disabled={busy} onClick={() => void mutate("delete")} className={`${actionClass} text-red-300`}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} />}Delete</button>
       </div>
       {editing && <form className="flex gap-1 pb-2 text-sm" onSubmit={(event) => { event.preventDefault(); void mutate("rename"); }}
         onKeyDown={(event) => { if (event.key === "Escape") setEditing(false); }}>
         <input autoFocus aria-label="Conversation title" className="min-w-0 flex-1 rounded border border-border bg-bgpri px-1" maxLength={100} required
           value={title} onChange={(event) => setTitle(event.target.value)} />
-        <button disabled={busy || !title.trim()} className="rounded px-1 hover:bg-bgpri">Save</button>
+        <button disabled={busy || !title.trim()} className="inline-flex items-center gap-1 rounded px-1 hover:bg-bgpri">
+          {busy && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />}
+          Save
+        </button>
       </form>}
     </li>
   );

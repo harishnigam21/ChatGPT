@@ -12,7 +12,7 @@ import ShareButton from "./ShareButton";
 import { useCopyLongPress } from "@/hooks/useCopyLongPress";
 
 const CodeBlock = dynamic(() => import("./CodeBlock"), { loading: () =>
-  <div role="status" aria-label="Loading code formatting" className="my-2 h-12 rounded bg-bgsec motion-safe:animate-pulse" />,
+  <div role="status" aria-label="Loading code formatting" className="my-2 h-12 rounded bg-bgsec animate-pulse" />,
 });
 
 function renderedMessageText(body: HTMLDivElement | null) {
@@ -124,7 +124,7 @@ function AttachmentImage({ chatId, attachment, onPreview, flush = false }: { cha
       ? "gap-0 rounded-none border-0 bg-transparent p-0"
       : "gap-1 rounded-xl border border-white/15 bg-black/15 p-1.5 hover:border-white/35"}`}>
     {url ? <ImagePreview src={url} alt={attachment.name} className={`aspect-[4/3] ${flush ? "rounded-none" : "rounded-lg"}`} />
-      : <span aria-label="Loading image attachment" role="status" className={`aspect-[4/3] bg-white/10 motion-safe:animate-pulse ${flush ? "rounded-none" : "rounded-lg"}`} />}
+      : <span aria-label="Loading image attachment" role="status" className={`aspect-[4/3] bg-white/10 animate-pulse ${flush ? "rounded-none" : "rounded-lg"}`} />}
     <span className="flex items-center gap-1 truncate px-1 py-1 text-xs text-txsec"><ImageIcon size={12} aria-hidden="true" /><span className="truncate">{attachment.name}</span></span>
   </button>;
 }

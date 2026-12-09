@@ -8,6 +8,7 @@ export type SearchSource = {
   publishedDate?: string;
 };
 export type AgentMode = "auto" | "chat" | "search" | "coding";
+export type ModelPreference = "fast" | "detailed";
 export type AgentAttachment = {
   id: string;
   kind: "document" | "image";
@@ -21,6 +22,7 @@ export type AgentAttachment = {
 export const agentState = Annotation.Root({
   prompt: Annotation<string>(),
   mode: Annotation<AgentMode>(),
+  modelPreference: Annotation<ModelPreference>(),
   history: Annotation<HistoryMessage[]>(),
   memorySummary: Annotation<string>(),
   attachments: Annotation<AgentAttachment[]>(),

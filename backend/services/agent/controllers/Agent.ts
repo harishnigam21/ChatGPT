@@ -4,7 +4,7 @@ import { graph } from "../graph/graph";
 import { AuthRequest } from "../types/AuthRequest";
 import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
-import type { AgentAttachment, AgentMode, AgentState } from "../graph/state";
+import type { AgentAttachment, AgentMode, AgentState, ModelPreference } from "../graph/state";
 
 function visibleText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -32,8 +32,9 @@ function historyMessages(value: unknown): HistoryMessage[] {
 }
 
 export const Agent = async (req: AuthRequest, res: Response) => {
-  const { chatId, requestId, prompt, mode, regenerateOf, attachmentIds } = req.body ?? {};
+  const { chatId, requestId, prompt, mode, model, regenerateOf, attachmentIds } = req.body ?? {};
   const selectedMode: AgentMode = mode === undefined ? "auto" : mode;
+  const selectedModel: ModelPreference = model === "detailed" ? "detailed" : "fast";
   if (
     typeof chatId !== "string" ||
     !/^[0-9a-f]{24}$/i.test(chatId) ||
@@ -43,6 +44,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     !prompt.trim() ||
     prompt.length > 32_000 ||
     (regenerateOf !== undefined && (typeof regenerateOf !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(regenerateOf))) ||
+    (model !== undefined && !["fast", "detailed"].includes(model)) ||
     (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || attachmentIds.length > 3 || attachmentIds.some((id) => typeof id !== "string" || !/^[0-9a-f]{24}$/i.test(id)))) ||
     !["auto", "chat", "search", "coding"].includes(selectedMode)
   ) {
@@ -164,6 +166,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       const chunks = await graph.stream({
         prompt,
         mode: selectedMode,
+        modelPreference: selectedModel,
         history: memory.history,
         memorySummary: memory.summary,
         attachments,
@@ -188,6 +191,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       result = await graph.invoke({
         prompt,
         mode: selectedMode,
+        modelPreference: selectedModel,
         history: memory.history,
         memorySummary: memory.summary,
         attachments,

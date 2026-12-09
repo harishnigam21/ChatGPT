@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUp, CircleAlert, FileText, Globe2, ImagePlus, Paperclip, Square, Upload, X } from "lucide-react";
+import { ArrowUp, Brain, CircleAlert, FileText, Globe2, ImagePlus, Paperclip, Square, Upload, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
@@ -23,6 +23,7 @@ import MessageArea from "./MessageArea";
 import { publishChatSync } from "../realtime/chatSync";
 
 type AgentMode = "auto" | "chat" | "search" | "coding";
+type ModelPreference = "fast" | "detailed";
 
 type SendAttempt = {
   requestId: string;
@@ -31,6 +32,7 @@ type SendAttempt = {
   origin: string;
   userId: string;
   mode: AgentMode;
+  modelPreference: ModelPreference;
   regenerateOf?: string;
   attachmentIds?: string[];
   files?: File[];
@@ -78,8 +80,10 @@ function routeChatId(pathname: string) {
 function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<AgentMode>("auto");
+  const [modelPreference, setModelPreference] = useState<ModelPreference>("fast");
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [attachmentPicker, setAttachmentPicker] = useState<AttachmentPicker>("all");
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [retryIn, setRetryIn] = useState(0);
@@ -89,6 +93,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const attachmentMenuRef = useRef<HTMLDivElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<(attempt?: SendAttempt) => void>(() => undefined);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
@@ -135,12 +140,16 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   }, [countingDown]);
 
   useEffect(() => {
-    if (!attachmentMenuOpen) return;
+    if (!attachmentMenuOpen && !modelMenuOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
       if (!attachmentMenuRef.current?.contains(event.target as Node)) setAttachmentMenuOpen(false);
+      if (!modelMenuRef.current?.contains(event.target as Node)) setModelMenuOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAttachmentMenuOpen(false);
+      if (event.key === "Escape") {
+        setAttachmentMenuOpen(false);
+        setModelMenuOpen(false);
+      }
     };
     document.addEventListener("pointerdown", closeOnOutsideClick);
     document.addEventListener("keydown", closeOnEscape);
@@ -148,7 +157,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       document.removeEventListener("pointerdown", closeOnOutsideClick);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [attachmentMenuOpen]);
+  }, [attachmentMenuOpen, modelMenuOpen]);
 
   useEffect(() => {
     function onEditMessage(event: Event) {
@@ -198,6 +207,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       origin: pathname,
       userId: userInfo._id,
       mode,
+      modelPreference,
       files: selectedFiles.length ? selectedFiles : undefined,
       attachmentNames: selectedFiles.map((file) => file.name),
     };
@@ -281,6 +291,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         requestId: attempt.requestId,
         prompt,
         mode: attempt.mode,
+        model: attempt.modelPreference,
         ...(attempt.regenerateOf ? { regenerateOf: attempt.regenerateOf } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
       }, { Accept: "application/x-ndjson" }, true, true,
@@ -324,7 +335,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       if (isCurrent()) dispatch(setPendingTurn(null));
       if (activeRequest.current === controller) activeRequest.current = null;
     }
-  }, [attachments, dispatch, delayRetry, input, loginStatus, mode, openingChat, openChat, pathname, router, sendRequest, signedOut, store, userInfo]);
+  }, [attachments, dispatch, delayRetry, input, loginStatus, mode, modelPreference, openingChat, openChat, pathname, router, sendRequest, signedOut, store, userInfo]);
 
   useEffect(() => {
     sendMessageRef.current = (attempt) => { void handleSendMessage(attempt); };
@@ -344,13 +355,14 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         origin: window.location.pathname,
         userId: userInfo._id,
         mode,
+        modelPreference,
         regenerateOf: value.requestId,
         attachmentIds: Array.isArray(value.attachmentIds) ? value.attachmentIds.filter((id): id is string => typeof id === "string") : undefined,
       });
     }
     window.addEventListener("chat-regenerate", onRegenerateMessage);
     return () => window.removeEventListener("chat-regenerate", onRegenerateMessage);
-  }, [mode, store, userInfo]);
+  }, [mode, modelPreference, store, userInfo]);
 
   const sendDraft = () => void handleSendMessage(
     showFailure && input.trim() === failed.prompt ? failed : undefined,
@@ -434,7 +446,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       )}
       {loginStatus === "unavailable" && (
         retryingSession ? (
-          <div role="status" aria-label="Checking your session" className="flex min-h-14 items-center justify-between gap-3 p-3 motion-safe:animate-pulse">
+          <div role="status" aria-label="Checking your session" className="flex min-h-14 items-center justify-between gap-3 p-3 animate-pulse">
             <div aria-hidden="true" className="h-3 w-64 max-w-3/4 rounded-md bg-white/10" />
             <div aria-hidden="true" className="h-7 w-14 rounded-lg bg-white/10" />
           </div>
@@ -513,7 +525,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                 {canStop ? <button type="button" aria-label="Stop generating" title="Stop generating"
                   onClick={() => activeRequest.current?.abort()}
                   className="grid size-9 place-items-center rounded-full border border-borderhl hover:bg-bgpri">
-                  <Square size={14} fill="currentColor" aria-hidden="true" />
+                  <Square size={14} fill="currentColor" aria-hidden="true" className="animate-pulse" />
                 </button> : <button
                   type="button"
                   aria-label="Send message"
@@ -553,6 +565,23 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                 <Globe2 size={14} aria-hidden="true" />
                 {mode === "search" ? "Web search on" : "Search web"}
               </button>
+              <div ref={modelMenuRef} className="relative ml-auto">
+                <button type="button" aria-haspopup="menu" aria-expanded={modelMenuOpen} aria-label={`Model: ${modelPreference === "detailed" ? "Detailed" : "Fast"}`}
+                  onClick={() => { setAttachmentMenuOpen(false); setModelMenuOpen((open) => !open); }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${modelMenuOpen
+                    ? "border-borderhl bg-bgpri text-txpri"
+                    : "border-transparent text-txsec hover:border-border hover:bg-bgpri hover:text-txpri"}`}>
+                  {modelPreference === "detailed" ? <Brain size={14} aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}
+                  <span className="hidden min-[430px]:inline">{modelPreference === "detailed" ? "Detailed" : "Fast"}</span>
+                </button>
+                {modelMenuOpen && <div role="menu" aria-label="Model preference"
+                  className="absolute bottom-full right-0 z-30 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-borderhl bg-bgsec p-1.5 shadow-2xl">
+                  <p className="px-3 pb-1.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-txsec">Choose response style</p>
+                  <ModelOption selected={modelPreference === "fast"} icon={<Zap size={17} />} label="Fast" description="Quick answers with Groq" onClick={() => { setModelPreference("fast"); setModelMenuOpen(false); }} />
+                  <ModelOption selected={modelPreference === "detailed"} icon={<Brain size={17} />} label="Detailed" description="Deeper reasoning with Gemini" onClick={() => { setModelPreference("detailed"); setModelMenuOpen(false); }} />
+                  <p className="px-3 pb-1 pt-2 text-[10px] leading-4 text-txsec">Images automatically use the vision-capable model.</p>
+                </div>}
+              </div>
             </div>
           </div>
         </div>
@@ -573,6 +602,20 @@ function AttachmentOption({ icon, label, description, onClick }: {
     className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left hover:bg-bgpri focus-visible:outline-2 focus-visible:outline-borderhl">
     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-bgpri text-txpri">{icon}</span>
     <span className="min-w-0"><span className="block text-sm text-txpri">{label}</span><span className="block truncate text-[11px] text-txsec">{description}</span></span>
+  </button>;
+}
+
+function ModelOption({ selected, icon, label, description, onClick }: {
+  selected: boolean;
+  icon: React.ReactNode;
+  label: string;
+  description: string;
+  onClick: () => void;
+}) {
+  return <button type="button" role="menuitemradio" aria-checked={selected} onClick={onClick}
+    className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left hover:bg-bgpri focus-visible:outline-2 focus-visible:outline-borderhl ${selected ? "bg-bgpri" : ""}`}>
+    <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${selected ? "bg-pri text-white" : "bg-bgpri text-txpri"}`}>{icon}</span>
+    <span className="min-w-0"><span className="block text-sm text-txpri">{label}{selected && <span className="ml-1 text-[10px] text-txsec">Selected</span>}</span><span className="block truncate text-[11px] text-txsec">{description}</span></span>
   </button>;
 }
 

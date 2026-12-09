@@ -19,7 +19,7 @@ export default function Loader({
         height: `${size * 4}px`,
         animationDuration: `${speed}s`,
       }}
-      className="relative flex items-center justify-center motion-safe:animate-spin"
+      className="relative flex items-center justify-center animate-spin"
     >
       {rotations.map((rotation) => (
         <span
