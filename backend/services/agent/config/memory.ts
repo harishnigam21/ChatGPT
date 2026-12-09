@@ -2,7 +2,7 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import redisConnect from "./connect";
 import { getModel } from "./llmModels";
 
-export type HistoryMessage = { role: "ai" | "user"; content: string };
+export type HistoryMessage = { role: "ai" | "user"; content: string; attachments?: string[] };
 export type StoredMemory = { version: number; summary: string };
 export type MemoryContext = { summary: string; history: HistoryMessage[] };
 
@@ -31,14 +31,18 @@ function boundedHistory(history: HistoryMessage[]) {
   for (const message of history.slice(-RECENT_MESSAGE_LIMIT).reverse()) {
     if (!remaining) break;
     const content = message.content.slice(0, remaining);
-    result.unshift({ role: message.role, content });
+    result.unshift({ role: message.role, content, ...(message.attachments?.length ? { attachments: message.attachments } : {}) });
     remaining -= content.length;
   }
   return result;
 }
 
 function sameMessage(left: HistoryMessage, right: HistoryMessage) {
-  return left.role === right.role && left.content === right.content;
+  const leftAttachments = left.attachments ?? [];
+  const rightAttachments = right.attachments ?? [];
+  return left.role === right.role && left.content === right.content &&
+    leftAttachments.length === rightAttachments.length &&
+    leftAttachments.every((attachment, index) => attachment === rightAttachments[index]);
 }
 
 function mergeHistory(existing: HistoryMessage[], incoming: HistoryMessage[]) {

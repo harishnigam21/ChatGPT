@@ -8,12 +8,20 @@ export type SearchSource = {
   publishedDate?: string;
 };
 export type AgentMode = "auto" | "chat" | "search" | "coding";
+export type AgentAttachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  pageCount?: number;
+  text: string;
+};
 
 export const agentState = Annotation.Root({
   prompt: Annotation<string>(),
   mode: Annotation<AgentMode>(),
   history: Annotation<HistoryMessage[]>(),
   memorySummary: Annotation<string>(),
+  attachments: Annotation<AgentAttachment[]>(),
   aiResponse: Annotation<string>(),
   agent: Annotation<"chat" | "search" | "coding">(),
   searchResults: Annotation<any[]>(),

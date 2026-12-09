@@ -7,10 +7,18 @@ export interface Message {
   content: string;
   images: string[];
   sources?: ChatSource[];
+  attachments?: ChatAttachment[];
   requestId?: string;
   turnId?: string;
   variant?: number;
   replacedRequestId?: string;
+}
+export interface ChatAttachment {
+  attachmentId: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  pageCount?: number;
 }
 export interface ChatSource {
   title: string;
@@ -40,6 +48,7 @@ export type PendingTurn = {
   origin: string;
   phase: TurnPhase;
   regenerating?: boolean;
+  attachmentNames?: string[];
   reply?: string;
 };
 interface ChatState {

@@ -12,6 +12,7 @@ import {
   unpinChat,
 } from "../controllers/Chat";
 import { getTurn, saveMemorySummary, saveTurn } from "../controllers/Messages";
+import { getAttachmentForAgent, uploadAttachment } from "../controllers/Attachments";
 const router = express.Router();
 router.route("/new").post(jwtVerifier, newChat);
 router.route("/pin/:id").patch(jwtVerifier, pinChat);
@@ -24,4 +25,6 @@ router.route("/title/:id").get(jwtVerifier, getTitle);
 router.get("/turn/:id/:requestId", jwtVerifier, getTurn);
 router.patch("/memory/:id", requireAgent, jwtVerifier, saveMemorySummary);
 router.post("/turn", requireAgent, jwtVerifier, saveTurn);
+router.post("/:id/attachments", jwtVerifier, uploadAttachment);
+router.get("/:id/attachments/:attachmentId", requireAgent, jwtVerifier, getAttachmentForAgent);
 export default router;

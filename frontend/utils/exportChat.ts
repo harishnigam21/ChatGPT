@@ -28,6 +28,9 @@ export async function exportChatMarkdown(loadPage: (before?: string) => Promise<
         return [];
       }
     });
+    const documents = (message.attachments ?? []).map((attachment) =>
+      `[Document attachment: ${attachment.name}]${attachment.pageCount ? ` (${attachment.pageCount} pages)` : ""}`,
+    );
     const sources = (message.sources ?? []).flatMap((source) => {
       try {
         const url = new URL(source.url);
@@ -38,7 +41,7 @@ export async function exportChatMarkdown(loadPage: (before?: string) => Promise<
         return [];
       }
     });
-    return [`## ${message.role === "ai" ? "Assistant" : "You"}`, message.content, ...attachments,
+    return [`## ${message.role === "ai" ? "Assistant" : "You"}`, message.content, ...attachments, ...documents,
       ...(sources.length ? ["### Sources", ...sources] : [])].join("\n\n");
   }));
 

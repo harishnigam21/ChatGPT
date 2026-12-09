@@ -3,13 +3,14 @@ import mongoose, { isObjectIdOrHexString } from "mongoose";
 import type { AuthRequest } from "../types/AuthRequest";
 import Message from "../models/Message";
 import Chat from "../models/Chat";
+import Attachment from "../models/Attachment";
 import redisConnect from "../config/connect";
 import { getServerError } from "../utils/serverError";
 
 const validRequestId = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
-const messageFields = "_id chatId role content images sources requestId turnId variant";
+const messageFields = "_id chatId role content images attachments sources requestId turnId variant";
 
 function validSources(value: unknown) {
   return Array.isArray(value) && value.length <= 8 && value.every((source) => {
@@ -19,6 +20,14 @@ function validSources(value: unknown) {
       typeof item.url === "string" && /^https?:\/\//i.test(item.url) && item.url.length <= 2048 &&
       (item.snippet === undefined || (typeof item.snippet === "string" && item.snippet.length <= 500)) &&
       (item.publishedDate === undefined || (typeof item.publishedDate === "string" && item.publishedDate.length <= 80));
+  });
+}
+
+function validAttachmentRefs(value: unknown) {
+  return Array.isArray(value) && value.length <= 3 && value.every((attachment) => {
+    if (!attachment || typeof attachment !== "object") return false;
+    const item = attachment as Record<string, unknown>;
+    return typeof item.attachmentId === "string" && isObjectIdOrHexString(item.attachmentId);
   });
 }
 
@@ -90,13 +99,14 @@ export async function saveMemorySummary(req: AuthRequest, res: Response) {
 }
 
 export async function saveTurn(req: AuthRequest, res: Response) {
-  const { chatId, requestId, prompt, response, images, sources, regenerateOf } = req.body ?? {};
+  const { chatId, requestId, prompt, response, images, attachments, sources, regenerateOf } = req.body ?? {};
   if (
     typeof chatId !== "string" || !isObjectIdOrHexString(chatId) ||
     !validRequestId(requestId) ||
     typeof prompt !== "string" || !prompt.trim() || prompt.length > 32_000 ||
     typeof response !== "string" || !response.trim() ||
     (regenerateOf != null && !validRequestId(regenerateOf)) ||
+    (attachments != null && !validAttachmentRefs(attachments)) ||
     (images != null && (!Array.isArray(images) || images.some((image) => typeof image !== "string"))) ||
     (sources != null && !validSources(sources))
   ) {
@@ -127,13 +137,15 @@ export async function saveTurn(req: AuthRequest, res: Response) {
       let turnId = requestId;
       let variant = 0;
       let createdAt: Date | undefined;
+      let savedAttachments: Array<{ attachmentId: string; name: string; mimeType: string; size: number; pageCount?: number }> = [];
       if (regenerateOf) {
         const original = await Message.findOne({ chatId, role: "user", requestId: regenerateOf, active: { $ne: false } })
-          .select("content turnId").session(session).lean();
+          .select("content turnId attachments").session(session).lean();
         if (!original || original.content !== prompt) {
           return { status: 409, message: "The original message for regeneration could not be found." };
         }
         turnId = original.turnId ?? regenerateOf;
+        savedAttachments = original.attachments ?? [];
         const activeResponse = await Message.findOne({ chatId, role: "ai", turnId, active: { $ne: false } })
           .select("createdAt").session(session).lean();
         createdAt = activeResponse?.createdAt ?? new Date();
@@ -143,19 +155,32 @@ export async function saveTurn(req: AuthRequest, res: Response) {
         await Message.updateMany({ chatId, role: "ai", turnId }, { $set: { active: false } }, { session });
       }
 
+      if (!regenerateOf && attachments?.length) {
+        const attachmentIds = [...new Set(attachments.map((item: { attachmentId: string }) => item.attachmentId))];
+        const ownedAttachments = await Attachment.find({ _id: { $in: attachmentIds }, chatId, userId })
+          .select("_id name mimeType size pageCount").session(session).lean();
+        if (ownedAttachments.length !== attachmentIds.length) {
+          return { status: 409, message: "One or more attachments are no longer available." };
+        }
+        savedAttachments = ownedAttachments.map((item) => ({
+          attachmentId: String(item._id), name: item.name, mimeType: item.mimeType,
+          size: item.size, ...(item.pageCount ? { pageCount: item.pageCount } : {}),
+        }));
+      }
+
       // Lock the chat document so competing writes and deletion cannot race this turn.
       await Chat.updateOne({ _id: chatId, userId }, { $inc: { historyVersion: 1 } }, { session });
       const documents = regenerateOf
-        ? [{ chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, sources: sources ?? [], ...(createdAt && { createdAt }) }]
+        ? [{ chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [], ...(createdAt && { createdAt }) }]
         : [
-            { chatId, requestId, turnId, variant, role: "user" as const, content: prompt },
-            { chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, sources: sources ?? [] },
+            { chatId, requestId, turnId, variant, role: "user" as const, content: prompt, attachments: savedAttachments },
+            { chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [] },
           ];
       const saved = await Message.insertMany(documents, { session });
       return {
         status: 201,
-        data: saved.map(({ _id, chatId, role, content, images, sources, requestId, turnId, variant }) => ({
-          _id, chatId, role, content, images, sources, requestId, turnId, variant,
+        data: saved.map(({ _id, chatId, role, content, images, attachments, sources, requestId, turnId, variant }) => ({
+          _id, chatId, role, content, images, attachments, sources, requestId, turnId, variant,
           ...(regenerateOf && role === "ai" ? { replacedRequestId: regenerateOf } : {}),
         })),
       };

@@ -4,6 +4,7 @@ export interface IMessage {
   role: "ai" | "user";
   content: string;
   images: string[];
+  attachments: MessageAttachment[];
   sources: MessageSource[];
   requestId?: string;
   turnId?: string;
@@ -16,6 +17,13 @@ export interface MessageSource {
   url: string;
   snippet?: string;
   publishedDate?: string;
+}
+export interface MessageAttachment {
+  attachmentId: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  pageCount?: number;
 }
 const messageSchema = new mongoose.Schema<IMessage>(
   {
@@ -37,6 +45,17 @@ const messageSchema = new mongoose.Schema<IMessage>(
     images: {
       type: [String],
       default: null,
+    },
+    attachments: {
+      type: [{
+        _id: false,
+        attachmentId: { type: String, required: true },
+        name: { type: String, required: true, maxlength: 160 },
+        mimeType: { type: String, required: true, maxlength: 120 },
+        size: { type: Number, required: true, min: 1, max: 5 * 1024 * 1024 },
+        pageCount: { type: Number, min: 1 },
+      }],
+      default: [],
     },
     sources: {
       type: [{

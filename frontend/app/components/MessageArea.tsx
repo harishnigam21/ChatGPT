@@ -129,12 +129,16 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
           </button>}
           {chat?.messages.map((msg) => {
             const turnId = msg.turnId ?? msg.requestId;
-            const regeneratePrompt = msg.role === "ai" && turnId
-              ? chat.messages.find((candidate) => candidate.role === "user" && (candidate.turnId ?? candidate.requestId) === turnId)?.content
+            const sourcePrompt = msg.role === "ai" && turnId
+              ? chat.messages.find((candidate) => candidate.role === "user" && (candidate.turnId ?? candidate.requestId) === turnId)
               : undefined;
-            return <Message msg={msg} regeneratePrompt={regeneratePrompt} key={msg._id} />;
+            return <Message msg={msg} regeneratePrompt={sourcePrompt?.content}
+              regenerateAttachmentIds={sourcePrompt?.attachments?.map(({ attachmentId }) => attachmentId)} key={msg._id} />;
           })}
           {pending && <>
+            {!pending.regenerating && pending.attachmentNames?.length ? <div className="flex max-w-[90%] flex-wrap justify-end gap-2 self-end">
+              {pending.attachmentNames.map((name, index) => <span key={`${name}-${index}`} className="rounded-lg border border-borderhl bg-bgsec px-2.5 py-1.5 text-xs text-txsec">{name}</span>)}
+            </div> : null}
             {!pending.regenerating && <p className="w-fit max-w-[90%] self-end whitespace-pre-wrap wrap-break-word rounded-3xl bg-pri px-5 py-3 text-sm leading-6">{pending.prompt}</p>}
             {pending.reply
               ? <StreamingReply reply={pending.reply} phase={pending.phase} />

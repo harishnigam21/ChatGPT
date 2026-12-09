@@ -1,9 +1,9 @@
 "use client";
-import { ArrowUp, CircleAlert, Globe2, Square } from "lucide-react";
+import { ArrowUp, CircleAlert, Globe2, Paperclip, Square, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
-import toast from "react-hot-toast";
+import toast, { Toaster } from "react-hot-toast";
 import { Data } from "@/types/data";
 import {
   addTurn,
@@ -32,8 +32,17 @@ type SendAttempt = {
   userId: string;
   mode: AgentMode;
   regenerateOf?: string;
+  attachmentIds?: string[];
+  files?: File[];
+  attachmentNames?: string[];
   createdChat?: Chat;
 };
+
+type AttachmentDraft = { file: File };
+type UploadedAttachment = { id: string; name: string; mimeType: string; size: number; pageCount?: number };
+const maxAttachments = 3;
+const maxAttachmentBytes = 5 * 1024 * 1024;
+const acceptedExtensions = /\.(pdf|txt|md|markdown|csv|json|log)$/i;
 
 const cooldownKey = "chat-ai-retry-until";
 
@@ -57,11 +66,14 @@ function routeChatId(pathname: string) {
 function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<AgentMode>("auto");
+  const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [retryIn, setRetryIn] = useState(0);
   const cooldown = useRef(0);
   const [failure, setFailure] = useState<{ attempt: SendAttempt; message: string; code?: string; retryable: boolean; stopped: boolean } | null>(null);
   const failed = failure?.attempt ?? null;
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<(attempt?: SendAttempt) => void>(() => undefined);
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
@@ -79,7 +91,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const showFailure = failed?.userId === userInfo?._id && failed !== null &&
     (failed.origin === pathname || routeChatId(pathname) === failed.chatId);
   const inputTooLong = failure?.code === "ai_input_too_long";
-  const sendDisable = !input.trim() || pending !== null || openingChat || retryIn > 0;
+  const sendDisable = (!input.trim() && !attachments.length) || pending !== null || openingChat || retryIn > 0;
   const openingTranscript = selectedChat && selectedChat._id === openingChatId &&
     (pathname === "/" || routeChatId(pathname) === openingChatId) ? selectedChat : null;
   const showingDraft = pathname === "/" && pending?.origin === "/";
@@ -141,7 +153,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const prompt = retry?.prompt ?? input.trim();
+    const selectedFiles = retry ? (retry.files ?? []) : attachments.map(({ file }) => file);
+    const prompt = retry?.prompt ?? (input.trim() || (selectedFiles.length ? "Please analyze the attached file(s)." : ""));
     if (!prompt || prompt.length > 32_000) {
       toast.error("Enter a message of up to 32,000 characters.");
       return;
@@ -154,6 +167,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       origin: pathname,
       userId: userInfo._id,
       mode,
+      files: selectedFiles.length ? selectedFiles : undefined,
+      attachmentNames: selectedFiles.map((file) => file.name),
     };
     const isCurrent = () =>
       store.getState().user.userInfo?._id === attempt.userId &&
@@ -169,6 +184,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       phase: attempt.chatId ? "processing" : "creating",
       origin: attempt.origin,
       regenerating: Boolean(attempt.regenerateOf),
+      attachmentNames: attempt.attachmentNames,
     }));
 
     setPending();
@@ -213,12 +229,29 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         });
         setPending();
       }
+      const attachmentIds = [...(attempt.attachmentIds ?? [])];
+      const filesToUpload = attempt.files ?? [];
+      for (let index = 0; index < filesToUpload.length; index += 1) {
+        const file = filesToUpload[index];
+        if (attachmentIds.length >= maxAttachments) break;
+        const form = new FormData();
+        form.append("file", file, file.name);
+        const upload = await sendRequest(`api/chat/${attempt.chatId}/attachments`, "POST", form, undefined, true, true,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+        const uploaded = (upload.data as Data<UploadedAttachment> | null)?.data;
+        if (!upload.success || !uploaded?.id) throw new Error(upload.error || `Could not upload ${file.name}.`);
+        attachmentIds.push(uploaded.id);
+        attempt.files = filesToUpload.slice(index + 1);
+      }
+      if (!attempt.files?.length) attempt.files = undefined;
+      attempt.attachmentIds = attachmentIds;
       const result = await sendRequest("api/agent/chat", "POST", {
         chatId: attempt.chatId,
         requestId: attempt.requestId,
         prompt,
         mode: attempt.mode,
         ...(attempt.regenerateOf ? { regenerateOf: attempt.regenerateOf } : {}),
+        ...(attachmentIds.length ? { attachmentIds } : {}),
       }, { Accept: "application/x-ndjson" }, true, true,
       AbortSignal.any([controller.signal, AbortSignal.timeout(95_000)]),
       (delta) => dispatch(addReplyDelta({ requestId: attempt.requestId, delta })),
@@ -232,6 +265,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       }
       if (isCurrent()) {
         dispatch(addTurn({ chatId: attempt.chatId, messages }));
+        setAttachments([]);
+        setAttachmentError(null);
         publishChatSync({ type: "turn", userId: attempt.userId, chatId: attempt.chatId, messages });
         if (attempt.origin === "/" && window.location.pathname === "/") {
           if (attempt.createdChat) {
@@ -258,7 +293,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       if (isCurrent()) dispatch(setPendingTurn(null));
       if (activeRequest.current === controller) activeRequest.current = null;
     }
-  }, [dispatch, delayRetry, input, loginStatus, mode, openingChat, openChat, pathname, router, sendRequest, signedOut, store, userInfo]);
+  }, [attachments, dispatch, delayRetry, input, loginStatus, mode, openingChat, openChat, pathname, router, sendRequest, signedOut, store, userInfo]);
 
   useEffect(() => {
     sendMessageRef.current = (attempt) => { void handleSendMessage(attempt); };
@@ -279,6 +314,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         userId: userInfo._id,
         mode,
         regenerateOf: value.requestId,
+        attachmentIds: Array.isArray(value.attachmentIds) ? value.attachmentIds.filter((id): id is string => typeof id === "string") : undefined,
       });
     }
     window.addEventListener("chat-regenerate", onRegenerateMessage);
@@ -288,6 +324,33 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const sendDraft = () => void handleSendMessage(
     showFailure && input.trim() === failed.prompt ? failed : undefined,
   );
+
+  function chooseAttachments(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length) return;
+    let firstError: string | null = null;
+    const valid = files.filter((file) => {
+      if (file.size > maxAttachmentBytes) {
+        firstError ??= `${file.name} is larger than 5 MB.`;
+        return false;
+      }
+      if (!acceptedExtensions.test(file.name) && file.type !== "application/pdf" && !file.type.startsWith("text/") && file.type !== "application/json") {
+        firstError ??= `${file.name} is not a supported document.`;
+        return false;
+      }
+      return true;
+    });
+    if (attachments.length + valid.length > maxAttachments) firstError ??= `You can attach up to ${maxAttachments} documents per message.`;
+    setAttachmentError(firstError);
+    if (firstError) toast.error(firstError);
+    setAttachments((current) => [...current, ...valid.map((file) => ({ file }))].slice(0, maxAttachments));
+  }
+
+  function updateComposerInput(value: React.SetStateAction<string>) {
+    setAttachmentError(null);
+    setInput(value);
+  }
 
   function continueInNewChat(attempt: SendAttempt) {
     setInput((draft) => draft.trim() ? draft : attempt.prompt);
@@ -299,6 +362,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <Toaster position="top-center" toastOptions={{ duration: 4000,
+        style: { background: "#212121", color: "#fff", border: "1px solid #4d4d4d" } }} />
       {/* !login header */}
       {signedOut && (
         <article className="flex w-full overflow-hidden justify-between p-0.5">
@@ -382,8 +447,20 @@ function ChatArea({ children }: { children: React.ReactNode }) {
             <p className="mb-2 px-2 text-xs text-txsec">AI request limit reached. You can send again in {retryIn}s.</p>
           )}
           <div className="flex w-full flex-col rounded-3xl border border-border bg-bgsec p-2 shadow-lg focus-within:border-borderhl">
+            {attachmentError && <p role="alert" className="mb-2 rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-2 text-xs text-red-200">{attachmentError}</p>}
+            {attachments.length > 0 && <div className="flex flex-wrap gap-2 px-1 pb-2" aria-label="Selected attachments">
+              {attachments.map(({ file }, index) => <span key={`${file.name}-${file.lastModified}-${index}`}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-txsec">
+                <Paperclip size={13} aria-hidden="true" /><span className="max-w-48 truncate">{file.name}</span>
+                <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
+                  setAttachmentError(null);
+                  setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index));
+                }}
+                  className="rounded p-0.5 hover:bg-bgpri hover:text-txpri"><X size={13} aria-hidden="true" /></button>
+              </span>)}
+            </div>}
             <div className="flex items-end gap-2">
-              <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} textareaRef={composerRef}
+              <TextArea input={input} setInput={updateComposerInput} handleSendMessage={sendDraft} textareaRef={composerRef}
                 placeholder={mode === "search" ? "Search the web" : "Ask anything"} />
               <div className="flex flex-nowrap self-end">
                 {canStop ? <button type="button" aria-label="Stop generating" title="Stop generating"
@@ -402,6 +479,14 @@ function ChatArea({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <div className="mt-1 flex items-center px-1">
+              <input ref={attachmentInputRef} type="file" hidden multiple accept=".pdf,.txt,.md,.markdown,.csv,.json,.log,text/plain,text/markdown,text/csv,application/json,application/pdf"
+                onChange={chooseAttachments} />
+              <button type="button" aria-label="Attach document" title="Attach document"
+                disabled={pending !== null || openingChat || attachments.length >= maxAttachments}
+                onClick={() => attachmentInputRef.current?.click()}
+                className="mr-1 grid size-8 place-items-center rounded-full text-txsec hover:bg-bgpri hover:text-txpri disabled:opacity-40">
+                <Paperclip size={16} aria-hidden="true" />
+              </button>
               <button type="button" aria-pressed={mode === "search"}
                 aria-label={mode === "search" ? "Disable web search" : "Enable web search"}
                 onClick={() => setMode((current) => current === "search" ? "auto" : "search")}

@@ -5,7 +5,7 @@ import { isValidElement, memo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, Globe2, Pencil, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ChatSource, Message as ChatMessage } from "../redux/slices/Chat";
+import type { ChatAttachment, ChatSource, Message as ChatMessage } from "../redux/slices/Chat";
 import ImagePreview from "./ImagePreview";
 import CopyButton from "./CopyButton";
 import ShareButton from "./ShareButton";
@@ -84,7 +84,23 @@ function SourceList({ sources }: { sources: ChatSource[] }) {
   );
 }
 
-export default memo(function Message({ msg, regeneratePrompt }: { msg: ChatMessage; regeneratePrompt?: string }) {
+function AttachmentList({ attachments }: { attachments: ChatAttachment[] }) {
+  if (!attachments.length) return null;
+  return <div className="mb-3 flex flex-wrap gap-2" aria-label="Attached documents">
+    {attachments.map((attachment) => <span key={attachment.attachmentId}
+      className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-bgsec/60 px-3 py-2 text-xs text-txsec">
+      <span className="grid size-6 shrink-0 place-items-center rounded-md bg-bgpri text-txpri"><PaperclipIcon mimeType={attachment.mimeType} /></span>
+      <span className="min-w-0"><span className="block max-w-56 truncate text-txpri">{attachment.name}</span>
+        <span>{attachment.pageCount ? `${attachment.pageCount} pages` : "Document"}</span></span>
+    </span>)}
+  </div>;
+}
+
+function PaperclipIcon({ mimeType }: { mimeType: string }) {
+  return <span aria-hidden="true" className="text-[9px] font-semibold">{mimeType === "application/pdf" ? "PDF" : "TXT"}</span>;
+}
+
+export default memo(function Message({ msg, regeneratePrompt, regenerateAttachmentIds = [] }: { msg: ChatMessage; regeneratePrompt?: string; regenerateAttachmentIds?: string[] }) {
   const [preview, setPreview] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -99,7 +115,7 @@ export default memo(function Message({ msg, regeneratePrompt }: { msg: ChatMessa
   function regenerateMessage() {
     if (msg.role !== "ai" || !msg.requestId || !regeneratePrompt) return;
     window.dispatchEvent(new CustomEvent("chat-regenerate", {
-      detail: { chatId: msg.chatId, requestId: msg.requestId, prompt: regeneratePrompt },
+      detail: { chatId: msg.chatId, requestId: msg.requestId, prompt: regeneratePrompt, attachmentIds: regenerateAttachmentIds },
     }));
   }
   return (
@@ -108,6 +124,7 @@ export default memo(function Message({ msg, regeneratePrompt }: { msg: ChatMessa
       <div className={assistant
         ? "rounded-2xl px-3 py-3 leading-6 transition-colors hover:bg-bgsec/40 active:bg-bgsec/40 sm:px-5"
         : "w-fit max-w-full rounded-3xl bg-pri px-5 py-3 leading-6"}>
+        {!assistant && <AttachmentList attachments={msg.attachments ?? []} />}
         {images.length > 0 && <div className="mb-3 flex flex-wrap gap-2">
           {images.map((src, index) => <button key={`${src}-${index}`} type="button" aria-label={`Open attachment ${index + 1}`}
             onClick={() => { setPreview(src); dialog.current?.showModal(); }}>
@@ -145,8 +162,8 @@ export default memo(function Message({ msg, regeneratePrompt }: { msg: ChatMessa
           <CopyButton text={copyText} label={assistant ? "Copy reply" : "Copy message"} />
           {assistant && msg.requestId && regeneratePrompt && <span className="copy-action inline-flex shrink-0">
             <button type="button" onClick={regenerateMessage} aria-label="Regenerate response"
-              className="grid size-9 place-items-center rounded-full text-txsec transition-colors hover:bg-bgsec hover:text-txpri focus-visible:outline-2 focus-visible:outline-borderhl">
-              <RotateCcw size={18} strokeWidth={1.8} aria-hidden="true" />
+              className="grid size-6 place-items-center rounded-full text-txsec transition-colors hover:bg-bgsec hover:text-txpri focus-visible:outline-2 focus-visible:outline-borderhl">
+              <RotateCcw size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           </span>}
           {!assistant && <>

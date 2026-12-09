@@ -4,7 +4,7 @@ import { graph } from "../graph/graph";
 import { AuthRequest } from "../types/AuthRequest";
 import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
-import type { AgentMode, AgentState } from "../graph/state";
+import type { AgentAttachment, AgentMode, AgentState } from "../graph/state";
 
 function visibleText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -14,8 +14,25 @@ function visibleText(content: unknown): string {
   ).join("");
 }
 
+function historyMessages(value: unknown): HistoryMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const message = item as Record<string, unknown>;
+    if ((message.role !== "user" && message.role !== "ai") || typeof message.content !== "string") return [];
+    const attachments = Array.isArray(message.attachments)
+      ? message.attachments.flatMap((attachment) => {
+          if (!attachment || typeof attachment !== "object") return [];
+          const id = (attachment as Record<string, unknown>).attachmentId;
+          return typeof id === "string" ? [id] : [];
+        })
+      : [];
+    return [{ role: message.role, content: message.content, ...(attachments.length ? { attachments } : {}) }];
+  });
+}
+
 export const Agent = async (req: AuthRequest, res: Response) => {
-  const { chatId, requestId, prompt, mode, regenerateOf } = req.body ?? {};
+  const { chatId, requestId, prompt, mode, regenerateOf, attachmentIds } = req.body ?? {};
   const selectedMode: AgentMode = mode === undefined ? "auto" : mode;
   if (
     typeof chatId !== "string" ||
@@ -26,6 +43,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     !prompt.trim() ||
     prompt.length > 32_000 ||
     (regenerateOf !== undefined && (typeof regenerateOf !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(regenerateOf))) ||
+    (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || attachmentIds.length > 3 || attachmentIds.some((id) => typeof id !== "string" || !/^[0-9a-f]{24}$/i.test(id)))) ||
     !["auto", "chat", "search", "coding"].includes(selectedMode)
   ) {
     return res.status(400).json({ message: "Invalid chat ID, request ID or prompt" });
@@ -78,7 +96,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         : null;
     const loadRecentHistory = async (): Promise<HistoryMessage[]> => {
       const { data } = await chat.get(`/${id}`);
-      return data.data.messages;
+      return historyMessages(data.data.messages);
     };
     const loadHistory = async (): Promise<HistoryMessage[]> => {
       const all: HistoryMessage[] = [];
@@ -89,7 +107,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         const response = await chat.get<{ data?: { messages?: HistoryMessage[]; nextCursor?: string | null } }>(`/${id}${suffix}`);
         const result = response.data.data;
         if (!result || !Array.isArray(result.messages)) break;
-        all.unshift(...result.messages);
+        all.unshift(...historyMessages(result.messages));
         const next: string | null = typeof result.nextCursor === "string" ? result.nextCursor : null;
         if (!next || seenCursors.has(next)) break;
         seenCursors.add(next);
@@ -107,6 +125,30 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         });
       },
     });
+    const requestedAttachmentIds = [...new Set([
+      ...((attachmentIds ?? []) as string[]),
+      ...memory.history.flatMap((message) => message.attachments ?? []),
+    ])].slice(0, 3);
+    const attachments: AgentAttachment[] = [];
+    let attachmentCharacters = 100_000;
+    try {
+      for (const attachmentId of requestedAttachmentIds) {
+        const response = await chat.get<{ data?: AgentAttachment }>(`/${id}/attachments/${attachmentId}`, {
+          headers: { "X-Agent-Write-Secret": secret },
+        });
+        const attachment = response.data.data;
+        if (!attachment || typeof attachment.text !== "string") {
+          return res.status(409).json({ message: "One or more attachments are no longer available." });
+        }
+        if (!attachmentCharacters) break;
+        const text = attachment.text.slice(0, attachmentCharacters);
+        attachments.push({ ...attachment, text });
+        attachmentCharacters -= text.length;
+      }
+    } catch {
+      if (disconnect.signal.aborted) return;
+      return res.status(409).json({ code: "attachment_unavailable", retryable: false, message: "One or more attachments are no longer available. Please attach them again." });
+    }
     stage = "generation";
     const generationStarted = performance.now();
     let result: Partial<AgentState> = {};
@@ -124,6 +166,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         mode: selectedMode,
         history: memory.history,
         memorySummary: memory.summary,
+        attachments,
       }, { signal, streamMode: ["messages", "values"] });
       let firstDelta = true;
       for await (const [mode, value] of chunks) {
@@ -147,6 +190,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
         mode: selectedMode,
         history: memory.history,
         memorySummary: memory.summary,
+        attachments,
       }, { signal });
     }
     signal.throwIfAborted();
@@ -160,6 +204,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       chatId: id,
       requestId,
       prompt,
+      attachments: (attachmentIds ?? []).map((attachmentId: string) => ({ attachmentId })),
       response: reply,
       ...(regenerateOf ? { regenerateOf } : {}),
       sources: result.sources,
