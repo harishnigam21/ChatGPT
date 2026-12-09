@@ -18,6 +18,7 @@ export async function readReply<T>(
         typeof event.status === "number" ? event.status : undefined,
         typeof event.code === "string" ? event.code : undefined,
         event.retryable !== false,
+        typeof event.retryAfterSeconds === "number" ? event.retryAfterSeconds : undefined,
       );
     }
     if (typeof event.delta === "string") onDelta?.(event.delta);
@@ -50,16 +51,19 @@ export class ReplyStreamError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly retryable: boolean;
+  readonly retryAfterSeconds?: number;
 
   constructor(
     message: string,
     status = 502,
     code?: string,
     retryable = true,
+    retryAfterSeconds?: number,
   ) {
     super(message);
     this.status = status;
     this.code = code;
     this.retryable = retryable;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }

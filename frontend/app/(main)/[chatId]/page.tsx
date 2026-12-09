@@ -19,6 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ChatPage({ params }: Props) {
-  const { status, data } = await loadChat((await params).chatId);
-  return <ChatShell chat={data?.data ?? null} status={status} />;
+  const { chatId } = await params;
+  const { status, data } = await loadChat(chatId);
+  return <ChatShell chat={data?.data ?? null} status={status} routeId={chatId.replace(/^c=/i, "").toLowerCase()} />;
 }

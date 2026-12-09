@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUp, CircleAlert, Square } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
 import toast from "react-hot-toast";
@@ -13,6 +13,7 @@ import {
   Message,
   setPendingTurn,
   setSelectChat,
+  setOpeningChat,
   setTurnPhase,
   startNewChat,
 } from "../redux/slices/Chat";
@@ -29,12 +30,29 @@ type SendAttempt = {
   createdChat?: Chat;
 };
 
+const cooldownKey = "chat-ai-retry-until";
+
+function remainingSeconds(until: number) {
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+function savedCooldown() {
+  try {
+    const until = Number(localStorage.getItem(cooldownKey));
+    return Number.isFinite(until) ? until : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function routeChatId(pathname: string) {
   return pathname.slice(1).replace(/^c(?:=|%3D)/i, "").toLowerCase();
 }
 
 function ChatArea({ children }: { children: React.ReactNode }) {
   const [input, setInput] = useState("");
+  const [retryIn, setRetryIn] = useState(0);
+  const cooldown = useRef(0);
   const [failure, setFailure] = useState<{ attempt: SendAttempt; message: string; code?: string; retryable: boolean; stopped: boolean } | null>(null);
   const failed = failure?.attempt ?? null;
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -42,6 +60,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const { loginStatus, userInfo } = useAppSelector((store) => store.user);
   const pending = useAppSelector((store) => store.chat.pendingTurn);
   const selectedChat = useAppSelector((store) => store.chat.selectedChat);
+  const openingChatId = useAppSelector((store) => store.chat.openingChatId);
   const dispatch = useAppDispatch();
   const store = useAppStore();
   const router = useRouter();
@@ -53,9 +72,43 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const showFailure = failed?.userId === userInfo?._id && failed !== null &&
     (failed.origin === pathname || routeChatId(pathname) === failed.chatId);
   const inputTooLong = failure?.code === "ai_input_too_long";
-  const sendDisable = !input.trim() || pending !== null || openingChat;
-  const showingDraft = pathname === "/" && Boolean(pending?.origin === "/" || openingChat);
+  const sendDisable = !input.trim() || pending !== null || openingChat || retryIn > 0;
+  const openingTranscript = selectedChat && selectedChat._id === openingChatId &&
+    (pathname === "/" || routeChatId(pathname) === openingChatId) ? selectedChat : null;
+  const showingDraft = pathname === "/" && pending?.origin === "/";
+  const showLocalTranscript = showingDraft || openingTranscript !== null;
   const canStop = pending && (showingDraft || routeChatId(pathname) === pending.chatId);
+  const countingDown = retryIn > 0;
+
+  useEffect(() => {
+    function syncCooldown() {
+      cooldown.current = Math.max(cooldown.current, savedCooldown());
+      setRetryIn(remainingSeconds(cooldown.current));
+    }
+
+    const initial = window.setTimeout(syncCooldown, 0);
+    window.addEventListener("storage", syncCooldown);
+    return () => {
+      window.clearTimeout(initial);
+      window.removeEventListener("storage", syncCooldown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!countingDown) return;
+    const tick = window.setInterval(() => setRetryIn(remainingSeconds(cooldown.current)), 1000);
+    return () => window.clearInterval(tick);
+  }, [countingDown]);
+
+  function delayRetry(seconds: number) {
+    cooldown.current = Math.max(cooldown.current, savedCooldown(), Date.now() + seconds * 1000);
+    setRetryIn(remainingSeconds(cooldown.current));
+    try {
+      localStorage.setItem(cooldownKey, String(cooldown.current));
+    } catch {
+      // This tab still observes the cooldown when browser storage is unavailable.
+    }
+  }
 
   async function handleSendMessage(retry?: SendAttempt) {
     if (loginStatus !== "authenticated" || !userInfo) {
@@ -63,6 +116,11 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       return;
     }
     if (openingChat || store.getState().chat.pendingTurn) return;
+    cooldown.current = Math.max(cooldown.current, savedCooldown());
+    if (remainingSeconds(cooldown.current) > 0) {
+      setRetryIn(remainingSeconds(cooldown.current));
+      return;
+    }
 
     const prompt = retry?.prompt ?? input.trim();
     if (!prompt || prompt.length > 32_000) {
@@ -136,13 +194,17 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       if (!result.success || !messages?.length) {
         canRetry = result.retryable !== false;
         failureCode = result.code;
+        if (result.code === "ai_rate_limit") delayRetry(result.retryAfterSeconds ?? 15);
         throw new Error(result.error || "Could not send the message.");
       }
       if (isCurrent()) {
         dispatch(addTurn({ chatId: attempt.chatId, messages }));
         if (attempt.origin === "/" && window.location.pathname === "/") {
-          if (attempt.createdChat) dispatch(setSelectChat({ ...attempt.createdChat, messages }));
-          openChat(() => router.push(`/${attempt.chatId}`));
+          if (attempt.createdChat) {
+            dispatch(setSelectChat({ ...attempt.createdChat, messages }));
+            dispatch(setOpeningChat(attempt.createdChat._id));
+          }
+          openChat(() => router.push(`/${attempt.chatId}`, { scroll: false }));
         }
       }
     } catch (error) {
@@ -221,8 +283,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )
       )}
-      <article className={`flex min-h-0 w-full flex-1 flex-col items-center gap-3 pb-4 sm:pb-6 ${pathname === "/" && !showingDraft ? "justify-center" : "justify-end"}`}>
-        {showingDraft ? <MessageArea chat={openingChat ? selectedChat : null} draft /> : children}
+      <article className={`flex min-h-0 w-full flex-1 flex-col items-center gap-3 pb-4 sm:pb-6 ${pathname === "/" && !showLocalTranscript ? "justify-center" : "justify-end"}`}>
+        {showLocalTranscript && <MessageArea chat={openingTranscript} draft />}
+        <div className={showLocalTranscript ? "hidden" : "contents"}>{children}</div>
         {showFailure && failure && (
           <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-borderhl bg-bgsec/75 px-3 py-2.5">
@@ -248,14 +311,17 @@ function ChatArea({ children }: { children: React.ReactNode }) {
                 </div>
               )}
               {failure.retryable && <button type="button" onClick={() => void handleSendMessage(failed)}
-                disabled={pending !== null} className="rounded-lg border border-borderhl px-3 py-1 text-sm hover:bg-bgtri disabled:opacity-50">
-                Retry message
+                disabled={pending !== null || retryIn > 0} className="rounded-lg border border-borderhl px-3 py-1 text-sm hover:bg-bgtri disabled:opacity-50">
+                {retryIn > 0 ? `Retry in ${retryIn}s` : "Retry message"}
               </button>}
             </div>
           </div>
         )}
         {/* input area */}
         <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
+          {retryIn > 0 && (!showFailure || !failure?.retryable) && (
+            <p className="mb-2 px-2 text-xs text-txsec">AI request limit reached. You can send again in {retryIn}s.</p>
+          )}
           <div className="flex w-full flex-col rounded-3xl border border-border bg-bgsec p-2 shadow-lg focus-within:border-borderhl">
             <div className="flex items-end gap-2">
               <TextArea input={input} setInput={setInput} handleSendMessage={sendDraft} textareaRef={composerRef} />
@@ -300,7 +366,7 @@ const TextArea = ({
     if (!textarea) return;
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [input]);
+  }, [input, textareaRef]);
   return (
     <textarea
       ref={textareaRef}

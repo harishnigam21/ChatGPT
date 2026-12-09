@@ -25,15 +25,16 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
   const [showLatest, setShowLatest] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
-  const anchoredHeight = useRef<number | null>(null);
+  const scrollAnchor = useRef<{ element: HTMLElement; top: number } | null>(null);
   const follow = useRef(true);
   const lastScrollTop = useRef(0);
   const pendingRequestId = pending?.requestId;
 
   function alignTranscript(box: HTMLDivElement) {
-    if (anchoredHeight.current !== null) {
-      box.scrollTop += box.scrollHeight - anchoredHeight.current;
-      anchoredHeight.current = null;
+    if (scrollAnchor.current) {
+      const { element, top } = scrollAnchor.current;
+      scrollAnchor.current = null;
+      if (element.isConnected) box.scrollTop += element.getBoundingClientRect().top - top;
     } else if (follow.current) {
       box.scrollTop = box.scrollHeight;
     }
@@ -45,7 +46,7 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
     if (!pendingRequestId || !box) return;
 
     // A new send takes the reader to the reply once. Incoming deltas preserve their scroll choice.
-    anchoredHeight.current = null;
+    scrollAnchor.current = null;
     follow.current = true;
     alignTranscript(box);
 
@@ -95,7 +96,17 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
     setFailed(false);
     const response = await sendRequest(`api/chat/${chat._id}?before=${encodeURIComponent(chat.nextCursor)}`, "GET");
     if (!response.success || !response.data?.data) { setFailed(true); return; }
-    anchoredHeight.current = viewport.current?.scrollHeight ?? null;
+    const box = viewport.current;
+    if (box) {
+      const bounds = box.getBoundingClientRect();
+      for (const element of box.querySelectorAll<HTMLElement>("[data-chat-message]")) {
+        const position = element.getBoundingClientRect();
+        if (position.bottom > bounds.top && position.top < bounds.bottom) {
+          scrollAnchor.current = { element, top: position.top };
+          break;
+        }
+      }
+    }
     dispatch(prependMessages(response.data.data));
   }
 
@@ -112,7 +123,7 @@ export default function MessageArea({ chat, draft = false }: { chat: Chat | null
         className="app-scrollbar app-scrollbar--stable min-h-0 w-full flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-1 focus-visible:outline-inset focus-visible:outline-borderhl [overflow-anchor:none]">
         <div ref={transcript} className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end gap-5 px-4 py-5 sm:px-6">
           {chat?.nextCursor && <button type="button" onClick={() => void loadOlder()} disabled={loading}
-            aria-busy={loading} className="self-center rounded border border-border px-3 py-1 text-sm">
+            aria-busy={loading} className="h-8 self-center rounded border border-border px-3 text-sm">
             {loading ? <span className="block h-4 w-28 rounded bg-current opacity-15 motion-safe:animate-pulse" aria-label="Loading older messages" /> : failed ? "Retry older messages" : "Load older messages"}
           </button>}
           {chat?.messages.map((msg) => <Message msg={msg} key={msg._id} />)}

@@ -27,6 +27,7 @@ export type ApiResponse<T> = {
   error?: string;
   code?: string;
   retryable?: boolean;
+  retryAfterSeconds?: number;
 };
 export type RequestFn<T = unknown> = (
   url: string,
@@ -155,6 +156,7 @@ const useApi = <T = unknown>() => {
             data: modResponse,
             status: response.status,
             code: typeof modResponse?.code === "string" ? modResponse.code : undefined,
+            retryAfterSeconds: typeof modResponse?.retryAfterSeconds === "number" ? modResponse.retryAfterSeconds : undefined,
             retryable: typeof modResponse?.retryable === "boolean"
               ? modResponse.retryable
               : response.status >= 500 || [401, 408, 429].includes(response.status),
@@ -198,6 +200,7 @@ const useApi = <T = unknown>() => {
           status: internalErrorStatus,
           code: streamError?.code,
           retryable: streamError?.retryable ?? true,
+          retryAfterSeconds: streamError?.retryAfterSeconds,
         };
       } finally {
         setLoading(false);

@@ -1,24 +1,25 @@
 "use client";
 
-import { useEffect, useTransition } from "react";
+import { useLayoutEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { MessageSquareOff, RotateCcw, SquarePen } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "../redux/store";
-import { setSelectChat, startNewChat, type Chat } from "../redux/slices/Chat";
+import { finishOpeningChat, setSelectChat, startNewChat, type Chat } from "../redux/slices/Chat";
 import { loginSwitch } from "../redux/slices/Popup";
 import MessageArea from "./MessageArea";
 import ChatSkeleton from "./ChatSkeleton";
 
-export default function ChatShell({ chat, status }: { chat: Chat | null; status: number }) {
+export default function ChatShell({ chat, status, routeId }: { chat: Chat | null; status: number; routeId: string }) {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const selected = useAppSelector((store) => store.chat.selectedChat);
   const [retrying, retry] = useTransition();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     dispatch(chat ? setSelectChat(chat) : startNewChat());
-  }, [chat, dispatch]);
+    dispatch(finishOpeningChat(routeId));
+  }, [chat, dispatch, routeId]);
 
   if (chat) return <MessageArea key={chat._id} chat={selected?._id === chat._id ? selected : chat} />;
   if (retrying) return <div role="status" aria-label="Loading conversation" className="flex w-full flex-1"><ChatSkeleton /></div>;

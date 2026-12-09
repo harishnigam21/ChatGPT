@@ -17,7 +17,7 @@ export default memo(function Message({ msg }: { msg: ChatMessage }) {
   const images = msg.images ?? [];
   const assistant = msg.role === "ai";
   return (
-    <div className={`max-w-full break-words rounded-2xl p-3 text-sm ${assistant ? "self-start" : "self-end bg-pri"}`}>
+    <div data-chat-message className={`max-w-full break-words rounded-2xl p-3 text-sm ${assistant ? "self-start" : "self-end bg-pri"}`}>
       {images.length > 0 && <div className="mb-3 flex flex-wrap gap-2">
         {images.map((src, index) => <button key={`${src}-${index}`} type="button" aria-label={`Open attachment ${index + 1}`}
           onClick={() => { setPreview(src); dialog.current?.showModal(); }}>

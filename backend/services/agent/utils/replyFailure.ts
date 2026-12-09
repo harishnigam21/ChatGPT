@@ -18,8 +18,8 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
     upstreamStatus: typeof upstreamStatus === "number" ? upstreamStatus : undefined,
     upstreamCode: typeof upstreamCode === "string" && /^[a-z0-9_-]{1,64}$/i.test(upstreamCode) ? upstreamCode : undefined,
   };
-  const failure = (status: number, code: string, message: string, retryable = true) => ({
-    status, code, message, retryable, ...diagnostic,
+  const failure = (status: number, code: string, message: string, retryable = true, retryAfterSeconds?: number) => ({
+    status, code, message, retryable, retryAfterSeconds, ...diagnostic,
   });
 
   if (timedOut || upstreamStatus === 504 || upstreamStatus === 408 ||
@@ -39,7 +39,13 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
       return failure(413, "ai_input_too_long", "The AI can’t fit this message and the recent chat history into one request. Shorten the message or start a new chat.", false);
     }
     if (upstreamStatus === 429 || upstreamCode === "rate_limit_exceeded") {
-      return failure(429, "ai_rate_limit", "The AI service is receiving too many requests. Wait a moment and try again.");
+      const headers = outer.headers ?? response.headers ?? cause.headers;
+      const value = headers instanceof Headers ? headers.get("retry-after") : record(headers)["retry-after"];
+      const seconds = typeof value === "string" && !/^\d+(\.\d+)?$/.test(value.trim())
+        ? (Date.parse(value) - Date.now()) / 1000
+        : Number(value);
+      const wait = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 15;
+      return failure(429, "ai_rate_limit", "The AI service has reached its request limit. Your message is saved as a draft.", true, wait);
     }
     if (upstreamStatus === 401 || upstreamStatus === 403 || upstreamStatus === 404) {
       return failure(503, "ai_configuration", "The AI model is unavailable for this app. Contact the app administrator.", false);

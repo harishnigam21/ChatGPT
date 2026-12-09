@@ -119,15 +119,16 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     return res.json(turn);
   } catch (error) {
     if (disconnect.signal.aborted) return;
-    const { status, code, message, retryable, upstreamStatus, upstreamCode } =
+    const { status, code, message, retryable, retryAfterSeconds, upstreamStatus, upstreamCode } =
       replyFailure(error, stage, deadline.aborted);
     const requestId = req.get("X-Request-Id");
-    console.warn("Chat reply failed", { requestId, stage, code, status, upstreamStatus, upstreamCode });
+    console.warn("Chat reply failed", { requestId, stage, code, status, upstreamStatus, upstreamCode, retryAfterSeconds });
     if (res.headersSent) {
-      return res.end(JSON.stringify({ error: message, code, status, retryable, requestId }) + "\n");
+      return res.end(JSON.stringify({ error: message, code, status, retryable, retryAfterSeconds, requestId }) + "\n");
     }
+    if (retryAfterSeconds) res.set("Retry-After", String(retryAfterSeconds));
     return res.status(status).json({
-      message, code, retryable, requestId,
+      message, code, retryable, retryAfterSeconds, requestId,
       ...(status === 401 && { issue: "not authenticated" }),
     });
   } finally {

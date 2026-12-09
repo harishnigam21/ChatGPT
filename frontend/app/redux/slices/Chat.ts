@@ -32,6 +32,7 @@ export type PendingTurn = {
 };
 interface ChatState {
   selectedChat: Chat | null;
+  openingChatId: string | null;
   recentChatsList: RecentChat[];
   pinChatsList: RecentChat[];
   historyHydrated: boolean;
@@ -40,6 +41,7 @@ interface ChatState {
 }
 const initialState: ChatState = {
   selectedChat: null,
+  openingChatId: null,
   recentChatsList: [],
   pinChatsList: [],
   historyHydrated: false,
@@ -53,6 +55,13 @@ const chatSlice = createSlice({
   reducers: {
     startNewChat: (state) => {
       state.selectedChat = null;
+      state.openingChatId = null;
+    },
+    setOpeningChat: (state, action: PayloadAction<string>) => {
+      state.openingChatId = action.payload;
+    },
+    finishOpeningChat: (state, action: PayloadAction<string>) => {
+      if (state.openingChatId === action.payload) state.openingChatId = null;
     },
     setSelectChat: (state, action: PayloadAction<Chat>) => {
       const chat = action.payload;
@@ -156,6 +165,7 @@ const chatSlice = createSlice({
     },
     deleteChat: (state, action: PayloadAction<string>) => {
       const id = action.payload;
+      if (state.openingChatId === id) state.openingChatId = null;
       delete state.recentMessagesByChat[id];
       if (state.selectedChat?._id == id) {
         state.selectedChat = null;
@@ -174,6 +184,8 @@ const chatSlice = createSlice({
 });
 export const {
   startNewChat,
+  setOpeningChat,
+  finishOpeningChat,
   setSelectChat,
   setRecentChat,
   addRecentChat,
