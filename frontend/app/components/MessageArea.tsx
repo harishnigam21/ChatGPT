@@ -424,7 +424,7 @@ export default function MessageArea({
           onPointerMove={moveNavigatorSwipe}
           onPointerUp={finishNavigatorSwipe}
           onPointerCancel={finishNavigatorSwipe}
-          className="absolute right-1 top-1/2 z-10 flex max-h-[75%] -translate-y-1/2 touch-none flex-col scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur"
+          className="absolute right-1 top-1/2 z-10 flex w-8 max-h-[75%] -translate-y-1/2 touch-none flex-col scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur"
         >
           {senderMessages.map((message) => {
             const label =
@@ -437,7 +437,7 @@ export default function MessageArea({
                 key={message._id}
                 data-navigator-message={message._id}
                 onClick={() => scrollToMessage(message._id)}
-                className="group relative flex h-3 w-8 items-center justify-end group cursor-pointer"
+                className="group relative flex h-3 w-full items-center justify-end group cursor-pointer"
               >
                 <span
                   className={`pointer-events-none absolute right-full top-1/2 mr-2 max-w-56 -translate-y-1/2 truncate rounded-md border border-borderhl bg-bgsec px-2 py-1 text-xs text-txpri shadow-lg transition-opacity ${previewing ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
@@ -447,7 +447,7 @@ export default function MessageArea({
                 <button
                   type="button"
                   aria-label={`Jump to: ${label}`}
-                  className={`h-0.5 w-6 cursor-pointer rounded-full transition-all ${active || previewing ? "bg-txpri" : "bg-txsec/60 group-hover:bg-txpri"}`}
+                  className={`h-0.5 w-full cursor-pointer rounded-full transition-all ${active || previewing ? "bg-txpri" : "bg-txsec/60 group-hover:bg-txpri"}`}
                 />
               </span>
             );
@@ -554,7 +554,7 @@ export default function MessageArea({
         <button
           type="button"
           onClick={jumpToLatest}
-          className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-borderhl bg-bgsec px-3 py-2 text-xs text-txpri shadow-lg hover:bg-bgtri"
+          className="absolute bottom-20 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-borderhl bg-bgsec px-3 py-2 text-xs text-txpri shadow-lg hover:bg-bgtri"
         >
           <ArrowDown size={14} aria-hidden="true" />
           Jump to latest
