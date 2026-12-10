@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut, PanelLeftClose, PanelLeftOpen, PenSquare } from "lucide-react";
+import { BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, PenSquare } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
@@ -11,11 +11,13 @@ import { useAppDispatch, useAppSelector } from "../redux/store";
 import { signOutEventKey } from "../redux/provider";
 import { startNewChat } from "../redux/slices/Chat";
 import ImagePreview from "./ImagePreview";
+import UsageBilling from "./UsageBilling";
 
 export default function SideBar({ children }: { children: ReactNode }) {
   const [signingOut, setSigningOut] = useState(false);
   const [desktopExpanded, setDesktopExpanded] = useState(true);
   const [mobilePath, setMobilePath] = useState<string | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const { userInfo, loginStatus } = useAppSelector((store) => store.user);
   const pathname = usePathname();
@@ -109,10 +111,16 @@ export default function SideBar({ children }: { children: ReactNode }) {
                   : <span className="grid size-6 shrink-0 place-items-center rounded-full bg-bgsec text-xs">{userInfo.firstName[0]}</span>}
                 <span className={`truncate text-sm ${contentVisible ? "inline" : "hidden"}`}>{userInfo.firstName} {userInfo.lastName}</span>
               </div>
-              <button type="button" aria-label={signingOut ? "Signing out" : "Sign out"} aria-busy={signingOut} disabled={signingOut}
-                onClick={() => void handleSignOut()} className="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
-                <LogOut size={16} aria-hidden="true" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                <button type="button" aria-label="Open usage and billing" title="Usage and billing"
+                  onClick={() => { setUsageOpen(true); setMobilePath(null); }} className="grid size-7 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
+                  <BarChart3 size={16} aria-hidden="true" />
+                </button>
+                <button type="button" aria-label={signingOut ? "Signing out" : "Sign out"} aria-busy={signingOut} disabled={signingOut}
+                  onClick={() => void handleSignOut()} className="grid size-7 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
+                  <LogOut size={16} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           ) : (loginStatus === "unauthenticated" || loginStatus === "expired") && (
             <button type="button" className={`w-full rounded-lg p-2 text-sm hover:bg-bgsec ${contentVisible ? "block" : "hidden"}`}
@@ -120,6 +128,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
           )}
         </div>
       </nav>
+      <UsageBilling open={usageOpen} onClose={() => setUsageOpen(false)} />
     </aside>
   );
 }

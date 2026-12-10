@@ -13,11 +13,13 @@ import {
 } from "../controllers/Chat";
 import { getTurn, saveMemorySummary, saveTurn } from "../controllers/Messages";
 import { getAttachmentForAgent, getAttachmentUrl, uploadAttachment } from "../controllers/Attachments";
+import { getUsage } from "../controllers/Usage";
 const router = express.Router();
 router.route("/new").post(jwtVerifier, newChat);
 router.route("/pin/:id").patch(jwtVerifier, pinChat);
 router.route("/unpin/:id").patch(jwtVerifier, unpinChat);
 router.route("/recent").get(jwtVerifier, recentChatList);
+router.route("/usage").get(jwtVerifier, getUsage);
 router.route("/:id").get(jwtVerifier, getChat);
 router.route("/:id").delete(jwtVerifier, deleteChat);
 router.route("/:id").patch(jwtVerifier, renameChat);
