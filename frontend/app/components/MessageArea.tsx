@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   ArrowDown,
@@ -58,8 +59,13 @@ export default function MessageArea({
   const [searchIndex, setSearchIndex] = useState(0);
   const [searchTargetId, setSearchTargetId] = useState<string | null>(null);
   const [activeSenderId, setActiveSenderId] = useState<string | null>(null);
+  const [navigatorPreviewId, setNavigatorPreviewId] = useState<string | null>(
+    null,
+  );
   const searchInput = useRef<HTMLInputElement>(null);
   const searchHighlightTimer = useRef<number | null>(null);
+  const navigatorPreviewTimer = useRef<number | null>(null);
+  const navigatorPointerId = useRef<number | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const scrollAnchor = useRef<{ element: HTMLElement; top: number } | null>(
@@ -92,6 +98,55 @@ export default function MessageArea({
     setSearchIndex(0);
   }
 
+  function navigatorIdAtPoint(clientX: number, clientY: number) {
+    const target = document.elementFromPoint(clientX, clientY);
+    if (!(target instanceof HTMLElement)) return null;
+    return (
+      target.closest<HTMLElement>("[data-navigator-message]")?.dataset
+        .navigatorMessage ?? null
+    );
+  }
+
+  function previewNavigatorMessage(messageId: string | null) {
+    if (
+      !messageId ||
+      !senderMessages.some((message) => message._id === messageId)
+    )
+      return;
+    setNavigatorPreviewId(messageId);
+    setActiveSenderId(messageId);
+  }
+
+  function startNavigatorSwipe(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch") return;
+    event.preventDefault();
+    navigatorPointerId.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (navigatorPreviewTimer.current !== null)
+      window.clearTimeout(navigatorPreviewTimer.current);
+    previewNavigatorMessage(navigatorIdAtPoint(event.clientX, event.clientY));
+  }
+
+  function moveNavigatorSwipe(event: ReactPointerEvent<HTMLElement>) {
+    if (navigatorPointerId.current !== event.pointerId) return;
+    event.preventDefault();
+    previewNavigatorMessage(navigatorIdAtPoint(event.clientX, event.clientY));
+  }
+
+  function finishNavigatorSwipe(event: ReactPointerEvent<HTMLElement>) {
+    if (navigatorPointerId.current !== event.pointerId) return;
+    event.preventDefault();
+    navigatorPointerId.current = null;
+    const targetId = navigatorPreviewId;
+    if (targetId) scrollToMessage(targetId);
+    if (navigatorPreviewTimer.current !== null)
+      window.clearTimeout(navigatorPreviewTimer.current);
+    navigatorPreviewTimer.current = window.setTimeout(() => {
+      setNavigatorPreviewId(null);
+      navigatorPreviewTimer.current = null;
+    }, 1400);
+  }
+
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -107,6 +162,10 @@ export default function MessageArea({
       if (searchHighlightTimer.current !== null) {
         window.clearTimeout(searchHighlightTimer.current);
         searchHighlightTimer.current = null;
+      }
+      if (navigatorPreviewTimer.current !== null) {
+        window.clearTimeout(navigatorPreviewTimer.current);
+        navigatorPreviewTimer.current = null;
       }
     };
   }, [chat?._id]);
@@ -361,26 +420,34 @@ export default function MessageArea({
       {showMessageNavigator && senderMessages.length > 1 && (
         <nav
           aria-label="Your message navigator"
-          className="absolute right-1 top-1/2 z-10 flex self-center max-h-[75%] -translate-y-1/2 flex-col gap-2 scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur"
+          onPointerDown={startNavigatorSwipe}
+          onPointerMove={moveNavigatorSwipe}
+          onPointerUp={finishNavigatorSwipe}
+          onPointerCancel={finishNavigatorSwipe}
+          className="absolute right-1 top-1/2 z-10 flex max-h-[75%] -translate-y-1/2 touch-none flex-col scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur"
         >
           {senderMessages.map((message) => {
             const label =
               message.content.replace(/\s+/g, " ").trim().slice(0, 100) ||
               "Your message";
             const active = activeSenderId === message._id;
+            const previewing = navigatorPreviewId === message._id;
             return (
               <span
                 key={message._id}
-                className="group relative flex justify-end"
+                data-navigator-message={message._id}
+                onClick={() => scrollToMessage(message._id)}
+                className="group relative flex h-3 w-8 items-center justify-end group cursor-pointer"
               >
-                <span className="pointer-events-none absolute right-full top-1/2 mr-2 max-w-56 -translate-y-1/2 truncate rounded-md border border-borderhl bg-bgsec px-2 py-1 text-xs text-txpri opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                <span
+                  className={`pointer-events-none absolute right-full top-1/2 mr-2 max-w-56 -translate-y-1/2 truncate rounded-md border border-borderhl bg-bgsec px-2 py-1 text-xs text-txpri shadow-lg transition-opacity ${previewing ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+                >
                   {label}
                 </span>
                 <button
                   type="button"
-                  onClick={() => scrollToMessage(message._id)}
                   aria-label={`Jump to: ${label}`}
-                  className={`min-h-0.5 w-6 rounded-full cursor-pointer transition-all ${active ? "bg-txpri" : "bg-txsec/60 hover:bg-txpri"}`}
+                  className={`h-0.5 w-6 cursor-pointer rounded-full transition-all ${active || previewing ? "bg-txpri" : "bg-txsec/60 group-hover:bg-txpri"}`}
                 />
               </span>
             );
