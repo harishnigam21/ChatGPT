@@ -7,6 +7,7 @@ type ModelInvokeOptions<T> = {
   label: string;
   primaryModel?: { provider: string; model: string };
   fallbackModel?: { provider: string; model: string };
+  onFallback?: () => void;
 };
 
 /** Runs a selected provider and optionally retries text-only requests on Fast. */
@@ -17,11 +18,13 @@ export async function invokeWithFallback<T>({
   label,
   primaryModel,
   fallbackModel,
+  onFallback,
 }: ModelInvokeOptions<T>) {
   try {
     return await primary();
   } catch (error) {
     if (!enabled) throw error;
+    onFallback?.();
     trace("model.fallback", {
       label,
       from: primaryModel,

@@ -1,4 +1,12 @@
 import mongoose from "mongoose";
+export interface MessageUsage {
+  provider: string;
+  model: string;
+  durationMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+}
 export interface IMessage {
   chatId: mongoose.Types.ObjectId;
   role: "ai" | "user";
@@ -6,6 +14,7 @@ export interface IMessage {
   images: string[];
   attachments: MessageAttachment[];
   sources: MessageSource[];
+  usage?: MessageUsage;
   requestId?: string;
   turnId?: string;
   variant?: number;
@@ -28,6 +37,16 @@ export interface MessageAttachment {
   width?: number;
   height?: number;
 }
+
+const messageUsageSchema = new mongoose.Schema<MessageUsage>({
+  provider: { type: String, required: true, maxlength: 40 },
+  model: { type: String, required: true, maxlength: 160 },
+  durationMs: { type: Number, required: true, min: 0, max: 900_000 },
+  inputTokens: { type: Number, min: 0 },
+  outputTokens: { type: Number, min: 0 },
+  totalTokens: { type: Number, min: 0 },
+}, { _id: false });
+
 const messageSchema = new mongoose.Schema<IMessage>(
   {
     chatId: {
@@ -73,6 +92,7 @@ const messageSchema = new mongoose.Schema<IMessage>(
       }],
       default: [],
     },
+    usage: { type: messageUsageSchema, required: false },
     requestId: String,
     turnId: String,
     variant: {

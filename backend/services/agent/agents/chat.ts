@@ -7,6 +7,7 @@ import {
 import { getModel, modelLabel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 import { invokeWithFallback } from "../utils/modelInvoke";
+import { readTokenUsage } from "../utils/modelUsage";
 import { elapsedMs, trace, traceError } from "../utils/trace";
 
 export const chatAgent = async (
@@ -107,6 +108,8 @@ Answer the user's question using the information above. Treat attached documents
   const fallback = state.modelPreference === "detailed" && !hasImageAttachment
     ? await getModel("chat", { preference: "fast" })
     : null;
+  const fallbackModel = fallback ? modelLabel("chat", { preference: "fast" }) : undefined;
+  let usedModel = selectedModel;
   let response: any;
   try {
     response = await invokeWithFallback<any>({
@@ -115,7 +118,8 @@ Answer the user's question using the information above. Treat attached documents
       enabled: fallback !== null,
       label: "Detailed chat model",
       primaryModel: selectedModel,
-      fallbackModel: fallback ? modelLabel("chat", { preference: "fast" }) : undefined,
+      fallbackModel,
+      onFallback: () => { if (fallbackModel) usedModel = fallbackModel; },
     });
   } catch (error) {
     traceError("agent.error", error, {
@@ -127,17 +131,20 @@ Answer the user's question using the information above. Treat attached documents
     });
     throw error;
   }
+  const durationMs = elapsedMs(started);
+  const modelUsage = { ...usedModel, durationMs, ...readTokenUsage(response) };
   trace("agent.complete", {
     requestId: state.requestId,
     agent: "chat",
-    provider: selectedModel.provider,
-    model: selectedModel.model,
-    durationMs: elapsedMs(started),
+    provider: usedModel.provider,
+    model: usedModel.model,
+    durationMs,
     responseChars: typeof response.content === "string" ? response.content.length : 0,
   });
 
   return {
     ...state,
     aiResponse: response.content,
+    modelUsage,
   };
 };

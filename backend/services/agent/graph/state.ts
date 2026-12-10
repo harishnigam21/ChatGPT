@@ -1,5 +1,6 @@
 import { Annotation } from "@langchain/langgraph";
 import type { HistoryMessage } from "../config/memory";
+import type { ModelUsage } from "../utils/modelUsage";
 
 export type SearchSource = {
   title: string;
@@ -31,6 +32,7 @@ export const agentState = Annotation.Root({
   userId: Annotation<string>(),
   chatId: Annotation<string>(),
   requestId: Annotation<string>(),
+  modelUsage: Annotation<ModelUsage | undefined>(),
   searchResults: Annotation<any[]>(),
   sources: Annotation<SearchSource[]>(),
   images: Annotation<string[]>(),

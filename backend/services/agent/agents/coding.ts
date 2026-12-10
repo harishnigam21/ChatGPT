@@ -3,6 +3,7 @@ import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages
 import { getModel, modelLabel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 import { invokeWithFallback } from "../utils/modelInvoke";
+import { readTokenUsage } from "../utils/modelUsage";
 import { elapsedMs, trace, traceError } from "../utils/trace";
 
 export const codingAgent = async (
@@ -47,6 +48,8 @@ export const codingAgent = async (
   const fallback = state.modelPreference === "detailed" && !hasImageAttachment
     ? await getModel("coding", { preference: "fast" })
     : null;
+  const fallbackModel = fallback ? modelLabel("coding", { preference: "fast" }) : undefined;
+  let usedModel = selectedModel;
   let response: any;
   try {
     response = await invokeWithFallback<any>({
@@ -55,7 +58,8 @@ export const codingAgent = async (
       enabled: fallback !== null,
       label: "Detailed coding model",
       primaryModel: selectedModel,
-      fallbackModel: fallback ? modelLabel("coding", { preference: "fast" }) : undefined,
+      fallbackModel,
+      onFallback: () => { if (fallbackModel) usedModel = fallbackModel; },
     });
   } catch (error) {
     traceError("agent.error", error, {
@@ -67,14 +71,16 @@ export const codingAgent = async (
     });
     throw error;
   }
+  const durationMs = elapsedMs(started);
+  const modelUsage = { ...usedModel, durationMs, ...readTokenUsage(response) };
   trace("agent.complete", {
     requestId: state.requestId,
     agent: "coding",
-    provider: selectedModel.provider,
-    model: selectedModel.model,
-    durationMs: elapsedMs(started),
+    provider: usedModel.provider,
+    model: usedModel.model,
+    durationMs,
     responseChars: typeof response.content === "string" ? response.content.length : 0,
   });
 
-  return { ...state, aiResponse: response.content };
+  return { ...state, aiResponse: response.content, modelUsage };
 };

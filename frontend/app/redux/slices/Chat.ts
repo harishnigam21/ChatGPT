@@ -8,10 +8,19 @@ export interface Message {
   images: string[];
   sources?: ChatSource[];
   attachments?: ChatAttachment[];
+  usage?: ChatUsage;
   requestId?: string;
   turnId?: string;
   variant?: number;
   replacedRequestId?: string;
+}
+export interface ChatUsage {
+  provider: string;
+  model: string;
+  durationMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
 }
 export interface ChatAttachment {
   attachmentId: string;

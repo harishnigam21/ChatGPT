@@ -246,6 +246,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       requestId,
       chatId: id,
       agent: result.agent,
+      modelUsage: result.modelUsage,
       durationMs: elapsedMs(generationStarted),
       responseChars: reply.length,
       imageCount: Array.isArray(result.images) ? result.images.length : 0,
@@ -254,7 +255,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     if (streamReply) res.write(JSON.stringify({ phase: "saving" }) + "\n");
     console.info("Agent generation", { durationMs: Math.round(performance.now() - generationStarted) });
 
-    const { data: turn } = await chat.post("/turn", {
+    const turnPayload = {
       chatId: id,
       requestId,
       prompt,
@@ -263,7 +264,47 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       ...(regenerateOf ? { regenerateOf } : {}),
       sources: result.sources,
       images: result.images,
-    }, { headers: { "X-Agent-Write-Secret": secret } });
+      usage: result.modelUsage,
+    };
+    let turnResponse;
+    try {
+      turnResponse = await chat.post("/turn", turnPayload, { headers: { "X-Agent-Write-Secret": secret } });
+    } catch (error) {
+      const upstream = axios.isAxiosError(error) ? error.response?.data as Record<string, any> | undefined : undefined;
+      trace("turn.persist.error", {
+        requestId,
+        chatId: id,
+        status: axios.isAxiosError(error) ? error.response?.status : undefined,
+        message: typeof upstream?.message === "string" ? upstream.message : undefined,
+        errors: upstream?.errors && typeof upstream.errors === "object" ? upstream.errors : undefined,
+      });
+      const usageRejected = Boolean(turnPayload.usage && axios.isAxiosError(error) && error.response?.status === 400 && (
+        upstream?.message === "Invalid chat turn" ||
+        upstream?.message === "Validation Failed" ||
+        Boolean(upstream?.errors?.usage)
+      ));
+      if (!usageRejected) throw error;
+      trace("usage.persist.fallback", {
+        requestId,
+        chatId: id,
+        reason: "chat-service-rejected-usage-metadata",
+      });
+      const { usage: _usage, ...legacyTurnPayload } = turnPayload;
+      try {
+        turnResponse = await chat.post("/turn", legacyTurnPayload, { headers: { "X-Agent-Write-Secret": secret } });
+      } catch (fallbackError) {
+        const fallbackUpstream = axios.isAxiosError(fallbackError) ? fallbackError.response?.data as Record<string, any> | undefined : undefined;
+        trace("turn.persist.fallback.error", {
+          requestId,
+          chatId: id,
+          status: axios.isAxiosError(fallbackError) ? fallbackError.response?.status : undefined,
+          message: typeof fallbackUpstream?.message === "string" ? fallbackUpstream.message : undefined,
+          errors: fallbackUpstream?.errors && typeof fallbackUpstream.errors === "object" ? fallbackUpstream.errors : undefined,
+        });
+        throw fallbackError;
+      }
+    }
+    const { data: turn } = turnResponse;
     trace("request.complete", { requestId, chatId: id, agent: result.agent, durationMs: elapsedMs(requestStarted) });
     if (streamReply) return res.end(JSON.stringify(turn) + "\n");
     return res.json(turn);

@@ -23,18 +23,20 @@ export const imageAgent = async (
       requestId: state.requestId,
       signal: config?.signal,
     });
+    const durationMs = elapsedMs(started);
     trace("agent.complete", {
       requestId: state.requestId,
       agent: "image",
       provider,
       model: provider === "mock" ? "mock-svg" : (process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image"),
-      durationMs: elapsedMs(started),
+      durationMs,
       imageCount: 1,
     });
     return {
       ...state,
       aiResponse: "Here is the image I generated from your prompt.",
       images: [imageUrl],
+      modelUsage: { provider, model: provider === "mock" ? "mock-svg" : (process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image"), durationMs },
     };
   } catch (error) {
     traceError("agent.error", error, {

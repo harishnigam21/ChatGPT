@@ -10,7 +10,7 @@ import { getServerError } from "../utils/serverError";
 const validRequestId = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
-const messageFields = "_id chatId role content images attachments sources requestId turnId variant";
+const messageFields = "_id chatId role content images attachments sources usage requestId turnId variant";
 
 function validSources(value: unknown) {
   return Array.isArray(value) && value.length <= 8 && value.every((source) => {
@@ -29,6 +29,23 @@ function validAttachmentRefs(value: unknown) {
     const item = attachment as Record<string, unknown>;
     return typeof item.attachmentId === "string" && isObjectIdOrHexString(item.attachmentId);
   });
+}
+
+function validUsage(value: unknown): value is {
+  provider: string;
+  model: string;
+  durationMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+} {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  const validCount = (count: unknown) => count === undefined || (typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 100_000_000);
+  return typeof item.provider === "string" && item.provider.length > 0 && item.provider.length <= 40 &&
+    typeof item.model === "string" && item.model.length > 0 && item.model.length <= 160 &&
+    typeof item.durationMs === "number" && Number.isInteger(item.durationMs) && item.durationMs >= 0 && item.durationMs <= 900_000 &&
+    validCount(item.inputTokens) && validCount(item.outputTokens) && validCount(item.totalTokens);
 }
 
 export async function getTurn(req: AuthRequest, res: Response) {
@@ -99,7 +116,7 @@ export async function saveMemorySummary(req: AuthRequest, res: Response) {
 }
 
 export async function saveTurn(req: AuthRequest, res: Response) {
-  const { chatId, requestId, prompt, response, images, attachments, sources, regenerateOf } = req.body ?? {};
+  const { chatId, requestId, prompt, response, images, attachments, sources, usage, regenerateOf } = req.body ?? {};
   if (
     typeof chatId !== "string" || !isObjectIdOrHexString(chatId) ||
     !validRequestId(requestId) ||
@@ -108,7 +125,8 @@ export async function saveTurn(req: AuthRequest, res: Response) {
     (regenerateOf != null && !validRequestId(regenerateOf)) ||
     (attachments != null && !validAttachmentRefs(attachments)) ||
     (images != null && (!Array.isArray(images) || images.some((image) => typeof image !== "string"))) ||
-    (sources != null && !validSources(sources))
+    (sources != null && !validSources(sources)) ||
+    (usage != null && !validUsage(usage))
   ) {
     return res.status(400).json({ message: "Invalid chat turn" });
   }
@@ -172,16 +190,16 @@ export async function saveTurn(req: AuthRequest, res: Response) {
       // Lock the chat document so competing writes and deletion cannot race this turn.
       await Chat.updateOne({ _id: chatId, userId }, { $inc: { historyVersion: 1 } }, { session });
       const documents = regenerateOf
-        ? [{ chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [], ...(createdAt && { createdAt }) }]
+        ? [{ chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [], ...(usage && { usage }), ...(createdAt && { createdAt }) }]
         : [
             { chatId, requestId, turnId, variant, role: "user" as const, content: prompt, attachments: savedAttachments },
-            { chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [] },
+            { chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [], ...(usage && { usage }) },
           ];
       const saved = await Message.insertMany(documents, { session });
       return {
         status: 201,
-        data: saved.map(({ _id, chatId, role, content, images, attachments, sources, requestId, turnId, variant }) => ({
-          _id, chatId, role, content, images, attachments, sources, requestId, turnId, variant,
+        data: saved.map(({ _id, chatId, role, content, images, attachments, sources, usage, requestId, turnId, variant }) => ({
+          _id, chatId, role, content, images, attachments, sources, usage, requestId, turnId, variant,
           ...(regenerateOf && role === "ai" ? { replacedRequestId: regenerateOf } : {}),
         })),
       };
