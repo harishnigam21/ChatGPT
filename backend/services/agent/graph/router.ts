@@ -1,5 +1,5 @@
 import type { RunnableConfig } from "@langchain/core/runnables";
-import { getModel } from "../config/llmModels";
+import { getModel, modelLabel } from "../config/llmModels";
 import { AgentState } from "./state";
 import { elapsedMs, trace, traceError } from "../utils/trace";
 
@@ -18,7 +18,15 @@ export const router = async (
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
   const started = performance.now();
-  trace("router.start", { requestId: state.requestId, mode: state.mode, promptChars: state.prompt.length });
+  const classifierModel = state.mode === "auto" && !isImageGenerationPrompt(state.prompt)
+    ? modelLabel("router")
+    : undefined;
+  trace("router.start", {
+    requestId: state.requestId,
+    mode: state.mode,
+    promptChars: state.prompt.length,
+    ...(classifierModel ?? {}),
+  });
   if (state.mode && state.mode !== "auto") {
     trace("router.complete", { requestId: state.requestId, agent: state.mode, reason: "explicit-mode", durationMs: elapsedMs(started) });
     return { agent: state.mode };
@@ -47,7 +55,13 @@ Context Input:${state.prompt}`;
     const response = await (model as any).invoke(prompt, config);
     const route = String(response.content).trim().toLowerCase();
     const agent = route === "coding" || route === "search" || route === "image" ? route : "chat";
-    trace("router.complete", { requestId: state.requestId, agent, reason: "model-classification", durationMs: elapsedMs(started) });
+    trace("router.complete", {
+      requestId: state.requestId,
+      agent,
+      reason: "model-classification",
+      ...modelLabel("router"),
+      durationMs: elapsedMs(started),
+    });
     return { agent };
   } catch (error) {
     traceError("router.error", error, { requestId: state.requestId, durationMs: elapsedMs(started) });

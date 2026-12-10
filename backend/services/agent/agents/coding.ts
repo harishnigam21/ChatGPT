@@ -1,6 +1,6 @@
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
-import { getModel } from "../config/llmModels";
+import { getModel, modelLabel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 import { invokeWithFallback } from "../utils/modelInvoke";
 import { elapsedMs, trace, traceError } from "../utils/trace";
@@ -11,10 +11,15 @@ export const codingAgent = async (
 ): Promise<Partial<AgentState>> => {
   const started = performance.now();
   const hasImageAttachment = state.attachments?.some((attachment) => attachment.kind === "image" && attachment.imageUrl) ?? false;
+  const selectedModel = modelLabel("coding", {
+    multimodal: hasImageAttachment,
+    preference: state.modelPreference,
+  });
   trace("agent.start", {
     requestId: state.requestId,
     agent: "coding",
-    provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
+    provider: selectedModel.provider,
+    model: selectedModel.model,
     modelPreference: state.modelPreference,
     hasImageAttachment,
   });
@@ -49,12 +54,27 @@ export const codingAgent = async (
       fallback: () => (fallback as any).invoke(messages, config),
       enabled: fallback !== null,
       label: "Detailed coding model",
+      primaryModel: selectedModel,
+      fallbackModel: fallback ? modelLabel("coding", { preference: "fast" }) : undefined,
     });
   } catch (error) {
-    traceError("agent.error", error, { requestId: state.requestId, agent: "coding", durationMs: elapsedMs(started) });
+    traceError("agent.error", error, {
+      requestId: state.requestId,
+      agent: "coding",
+      provider: selectedModel.provider,
+      model: selectedModel.model,
+      durationMs: elapsedMs(started),
+    });
     throw error;
   }
-  trace("agent.complete", { requestId: state.requestId, agent: "coding", durationMs: elapsedMs(started), responseChars: typeof response.content === "string" ? response.content.length : 0 });
+  trace("agent.complete", {
+    requestId: state.requestId,
+    agent: "coding",
+    provider: selectedModel.provider,
+    model: selectedModel.model,
+    durationMs: elapsedMs(started),
+    responseChars: typeof response.content === "string" ? response.content.length : 0,
+  });
 
   return { ...state, aiResponse: response.content };
 };

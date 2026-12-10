@@ -30,6 +30,15 @@ export function getTavilyModel() {
   }
   return tavilyModel;
 }
+
+export function modelLabel(agent: string, options?: { multimodal?: boolean; preference?: ModelPreference }) {
+  if (agent === "search") return { provider: "tavily", model: "tavily-search" };
+  if (options?.multimodal || options?.preference === "detailed") {
+    return { provider: "google", model: process.env.GEMINI_MODEL || "gemini-3.6-flash" };
+  }
+  return { provider: "groq", model: process.env.GROQ_MODEL || "openai/gpt-oss-120b" };
+}
+
 export const getModel = async (agent: string, options?: { multimodal?: boolean; preference?: ModelPreference }) => {
   if (options?.multimodal) return getGeminiModel();
   if (options?.preference === "detailed") return getGeminiModel();

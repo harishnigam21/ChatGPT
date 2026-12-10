@@ -8,10 +8,12 @@ export const imageAgent = async (
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
   const started = performance.now();
+  const provider = (process.env.IMAGE_GENERATION_PROVIDER || "").trim().toLowerCase() || "google";
   trace("agent.start", {
     requestId: state.requestId,
     agent: "image",
-    provider: process.env.IMAGE_GENERATION_PROVIDER || ((process.env.AI_PROVIDER || "cloud").trim().toLowerCase() === "cloud" ? "google" : "mock"),
+    provider,
+    model: provider === "mock" ? "mock-svg" : (process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image"),
   });
   try {
     const imageUrl = await generateAndStoreImage({
@@ -21,14 +23,27 @@ export const imageAgent = async (
       requestId: state.requestId,
       signal: config?.signal,
     });
-    trace("agent.complete", { requestId: state.requestId, agent: "image", durationMs: elapsedMs(started), imageCount: 1 });
+    trace("agent.complete", {
+      requestId: state.requestId,
+      agent: "image",
+      provider,
+      model: provider === "mock" ? "mock-svg" : (process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image"),
+      durationMs: elapsedMs(started),
+      imageCount: 1,
+    });
     return {
       ...state,
       aiResponse: "Here is the image I generated from your prompt.",
       images: [imageUrl],
     };
   } catch (error) {
-    traceError("agent.error", error, { requestId: state.requestId, agent: "image", durationMs: elapsedMs(started) });
+    traceError("agent.error", error, {
+      requestId: state.requestId,
+      agent: "image",
+      provider,
+      model: provider === "mock" ? "mock-svg" : (process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image"),
+      durationMs: elapsedMs(started),
+    });
     throw error;
   }
 };

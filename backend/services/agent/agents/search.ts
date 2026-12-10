@@ -25,7 +25,8 @@ export const searchAgent = async (
   trace("agent.start", {
     requestId: state.requestId,
     agent: "search",
-    provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
+    provider: "tavily",
+    model: "tavily-search",
   });
   try {
     const results = await getTavilyModel().invoke({
@@ -40,11 +41,25 @@ export const searchAgent = async (
       sources: normalizeSources(results.results),
       images: Array.isArray(results.images) ? results.images.filter((image: unknown): image is string => typeof image === "string").slice(0, 8) : [],
     };
-    trace("agent.complete", { requestId: state.requestId, agent: "search", durationMs: elapsedMs(started), resultCount: normalized.searchResults?.length ?? 0, sourceCount: normalized.sources.length });
+    trace("agent.complete", {
+      requestId: state.requestId,
+      agent: "search",
+      provider: "tavily",
+      model: "tavily-search",
+      durationMs: elapsedMs(started),
+      resultCount: normalized.searchResults?.length ?? 0,
+      sourceCount: normalized.sources.length,
+    });
     trace("handoff", { requestId: state.requestId, from: "search", to: "chat", reason: "search-results-ready" });
     return normalized;
   } catch (error) {
-    traceError("agent.error", error, { requestId: state.requestId, agent: "search", durationMs: elapsedMs(started) });
+    traceError("agent.error", error, {
+      requestId: state.requestId,
+      agent: "search",
+      provider: "tavily",
+      model: "tavily-search",
+      durationMs: elapsedMs(started),
+    });
     if (state.mode === "search") {
       const failure = new Error("Web search is currently unavailable. Please try again in a moment.");
       Object.assign(failure, { code: "web_search_unavailable", cause: error });

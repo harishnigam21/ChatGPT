@@ -1,5 +1,14 @@
 type TraceFields = Record<string, unknown>;
 
+export function traceRequestStart(requestId: string) {
+  console.info(`[agent-trace] ----------- START requestId=${requestId} -----------`);
+}
+
+export function traceRequestEnd(requestId: string, durationMs?: number) {
+  const suffix = typeof durationMs === "number" ? ` durationMs=${durationMs}` : "";
+  console.info(`[agent-trace] ----------- END requestId=${requestId}${suffix} -----------`);
+}
+
 export function trace(event: string, fields: TraceFields = {}) {
   console.info("[agent-trace]", {
     event,

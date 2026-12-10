@@ -6,7 +6,7 @@ import { AuthRequest } from "../types/AuthRequest";
 import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
 import type { AgentAttachment, AgentMode, AgentState, ModelPreference } from "../graph/state";
-import { elapsedMs, trace, traceError } from "../utils/trace";
+import { elapsedMs, trace, traceError, traceRequestEnd, traceRequestStart } from "../utils/trace";
 
 function visibleText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -68,11 +68,12 @@ export const Agent = async (req: AuthRequest, res: Response) => {
 
   const id = chatId.toLowerCase();
   const requestStarted = performance.now();
+  traceRequestStart(requestId);
   trace("request.start", {
     requestId,
     chatId: id,
     mode: selectedMode,
-    model: selectedModel,
+    modelPreference: selectedModel,
     provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
     promptChars: prompt.length,
     attachmentCount: Array.isArray(attachmentIds) ? attachmentIds.length : 0,
@@ -176,7 +177,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     }
     stage = "generation";
     const generationStarted = performance.now();
-    trace("generation.start", { requestId, chatId: id, mode: selectedMode, model: selectedModel });
+    trace("generation.start", { requestId, chatId: id, mode: selectedMode, modelPreference: selectedModel });
     let result: Partial<AgentState> = {};
     const streamReply = req.get("Accept") === "application/x-ndjson";
     if (streamReply) {
@@ -292,5 +293,6 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     });
   } finally {
     res.off("close", onClose);
+    traceRequestEnd(requestId, elapsedMs(requestStarted));
   }
 };

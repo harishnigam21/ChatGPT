@@ -4,7 +4,7 @@ import {
   HumanMessage,
   SystemMessage,
 } from "@langchain/core/messages";
-import { getModel } from "../config/llmModels";
+import { getModel, modelLabel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 import { invokeWithFallback } from "../utils/modelInvoke";
 import { elapsedMs, trace, traceError } from "../utils/trace";
@@ -16,10 +16,15 @@ export const chatAgent = async (
   const started = performance.now();
   const attachments = state.attachments ?? [];
   const hasImageAttachment = attachments.some((attachment) => attachment.kind === "image" && attachment.imageUrl);
+  const selectedModel = modelLabel("chat", {
+    multimodal: hasImageAttachment,
+    preference: state.modelPreference,
+  });
   trace("agent.start", {
     requestId: state.requestId,
     agent: "chat",
-    provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
+    provider: selectedModel.provider,
+    model: selectedModel.model,
     modelPreference: state.modelPreference,
     hasImageAttachment,
   });
@@ -109,12 +114,27 @@ Answer the user's question using the information above. Treat attached documents
       fallback: () => (fallback as any).invoke(messages, config),
       enabled: fallback !== null,
       label: "Detailed chat model",
+      primaryModel: selectedModel,
+      fallbackModel: fallback ? modelLabel("chat", { preference: "fast" }) : undefined,
     });
   } catch (error) {
-    traceError("agent.error", error, { requestId: state.requestId, agent: "chat", durationMs: elapsedMs(started) });
+    traceError("agent.error", error, {
+      requestId: state.requestId,
+      agent: "chat",
+      provider: selectedModel.provider,
+      model: selectedModel.model,
+      durationMs: elapsedMs(started),
+    });
     throw error;
   }
-  trace("agent.complete", { requestId: state.requestId, agent: "chat", durationMs: elapsedMs(started), responseChars: typeof response.content === "string" ? response.content.length : 0 });
+  trace("agent.complete", {
+    requestId: state.requestId,
+    agent: "chat",
+    provider: selectedModel.provider,
+    model: selectedModel.model,
+    durationMs: elapsedMs(started),
+    responseChars: typeof response.content === "string" ? response.content.length : 0,
+  });
 
   return {
     ...state,

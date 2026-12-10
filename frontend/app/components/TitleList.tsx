@@ -13,6 +13,7 @@ import type { Data } from "@/types/data";
 import { publishChatSync } from "../realtime/chatSync";
 
 const actionClass = "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-bgpri focus-visible:outline-1 focus-visible:outline-borderhl disabled:opacity-50";
+type ActiveAction = "pin" | "rename" | "delete" | "export" | null;
 
 export default function TitleList({ item, onChange }: {
   item: RecentChat;
@@ -23,10 +24,11 @@ export default function TitleList({ item, onChange }: {
   const actions = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(item.title);
-  const [exporting, setExporting] = useState(false);
+  const [activeAction, setActiveAction] = useState<ActiveAction>(null);
   const exportActive = useRef(false);
-  const { loading, sendRequest } = useApi<Data<RecentChat | Chat>>();
-  const busy = loading || exporting;
+  const { sendRequest } = useApi<Data<RecentChat | Chat>>();
+  const exporting = activeAction === "export";
+  const busy = activeAction !== null;
   const dispatch = useAppDispatch();
   const userId = useAppSelector((state) => state.user.userInfo?._id);
   const router = useRouter();
@@ -66,36 +68,41 @@ export default function TitleList({ item, onChange }: {
   }
 
   async function mutate(action: "pin" | "rename" | "delete") {
-    if (loading || exportActive.current) return;
+    if (activeAction || exportActive.current) return;
     if (action === "delete" && !window.confirm(`Delete “${item.title}”?`)) return;
+    setActiveAction(action);
     const id = item._id;
     const path = action === "pin" ? `api/chat/${item.pinned ? "unpin" : "pin"}/${id}` : `api/chat/${id}`;
-    const response = await sendRequest(path, action === "delete" ? "DELETE" : "PATCH",
-      action === "rename" ? { title } : undefined);
-    if (!response.success) {
-      toast.error(response.error || "Could not update this conversation.");
-      return;
+    try {
+      const response = await sendRequest(path, action === "delete" ? "DELETE" : "PATCH",
+        action === "rename" ? { title } : undefined);
+      if (!response.success) {
+        toast.error(response.error || "Could not update this conversation.");
+        return;
+      }
+      if (action === "delete") {
+        dispatch(deleteChat(id));
+        if (userId) publishChatSync({ type: "chat-deleted", userId, chatId: id });
+        onChange(null, id);
+        if (window.location.pathname.replace(/^\/c(?:=|%3d)/i, "/") === `/${id}`) router.replace("/");
+      } else if (response.data?.data) {
+        const updated = response.data.data;
+        if (action === "rename") dispatch(renameChat(updated));
+        else dispatch(updated.pinned ? addPinChat(updated) : setUnpinChat(updated));
+        if (userId) publishChatSync({ type: "chat-updated", userId, chat: updated, change: action === "rename" ? "rename" : "pin" });
+        onChange(updated, id);
+      }
+      if (actions.current?.matches(":popover-open")) actions.current.hidePopover();
+      setEditing(false);
+    } finally {
+      setActiveAction(null);
     }
-    if (action === "delete") {
-      dispatch(deleteChat(id));
-      if (userId) publishChatSync({ type: "chat-deleted", userId, chatId: id });
-      onChange(null, id);
-      if (window.location.pathname.replace(/^\/c(?:=|%3d)/i, "/") === `/${id}`) router.replace("/");
-    } else if (response.data?.data) {
-      const updated = response.data.data;
-      if (action === "rename") dispatch(renameChat(updated));
-      else dispatch(updated.pinned ? addPinChat(updated) : setUnpinChat(updated));
-      if (userId) publishChatSync({ type: "chat-updated", userId, chat: updated, change: action === "rename" ? "rename" : "pin" });
-      onChange(updated, id);
-    }
-    if (actions.current?.matches(":popover-open")) actions.current.hidePopover();
-    setEditing(false);
   }
 
   async function downloadChat() {
-    if (loading || exportActive.current) return;
+    if (activeAction || exportActive.current) return;
     exportActive.current = true;
-    setExporting(true);
+    setActiveAction("export");
     try {
       const file = await exportChatMarkdown(async (before) => {
         const path = `api/chat/${item._id}` + (before ? `?before=${encodeURIComponent(before)}` : "");
@@ -119,7 +126,7 @@ export default function TitleList({ item, onChange }: {
       toast.error(error instanceof Error ? error.message : "Could not export this conversation.");
     } finally {
       exportActive.current = false;
-      setExporting(false);
+      setActiveAction(null);
     }
   }
 
@@ -142,25 +149,25 @@ export default function TitleList({ item, onChange }: {
         className="fixed inset-auto m-0 w-44 max-w-[calc(100vw-1rem)] rounded-xl border border-borderhl bg-bgsec p-1 text-sm text-txpri shadow-xl"
       >
         <button type="button" disabled={busy} onClick={() => void mutate("pin")} className={actionClass}>
-          {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : item.pinned ? <PinOff size={15} /> : <Pin size={15} />}{item.pinned ? "Unpin" : "Pin"}
+          {activeAction === "pin" ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : item.pinned ? <PinOff size={15} /> : <Pin size={15} />}{item.pinned ? "Unpin" : "Pin"}
         </button>
         <button type="button" disabled={busy} onClick={() => {
           actions.current?.hidePopover();
           setEditing(true);
           setTitle(item.title);
-        }} className={actionClass}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Pencil size={15} />}Rename</button>
+        }} className={actionClass}>{activeAction === "rename" ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Pencil size={15} />}Rename</button>
         <button type="button" disabled={busy} onClick={() => void downloadChat()} className={actionClass}>
-          {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} />}
+          {activeAction === "export" ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} />}
           {exporting ? "Exporting…" : "Export Markdown"}
         </button>
-        <button type="button" disabled={busy} onClick={() => void mutate("delete")} className={`${actionClass} text-red-300`}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} />}Delete</button>
+        <button type="button" disabled={busy} onClick={() => void mutate("delete")} className={`${actionClass} text-red-300`}>{activeAction === "delete" ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} />}Delete</button>
       </div>
       {editing && <form className="flex gap-1 pb-2 text-sm" onSubmit={(event) => { event.preventDefault(); void mutate("rename"); }}
         onKeyDown={(event) => { if (event.key === "Escape") setEditing(false); }}>
         <input autoFocus aria-label="Conversation title" className="min-w-0 flex-1 rounded border border-border bg-bgpri px-1" maxLength={100} required
           value={title} onChange={(event) => setTitle(event.target.value)} />
         <button disabled={busy || !title.trim()} className="inline-flex items-center gap-1 rounded px-1 hover:bg-bgpri">
-          {busy && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />}
+          {activeAction === "rename" && <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />}
           Save
         </button>
       </form>}
