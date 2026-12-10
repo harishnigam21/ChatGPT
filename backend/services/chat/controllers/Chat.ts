@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import redisConnect from "../config/connect";
 import { encodeCursor, parseCursor } from "../utils/cursor";
 import { destroyPrivateImage } from "../utils/cloudinary";
+import { publishChatRealtime } from "../utils/realtime";
 
 export const newChat = async (req: AuthRequest, res: Response) => {
   const { message, requestId } = req.body ?? {};
@@ -35,6 +36,13 @@ export const newChat = async (req: AuthRequest, res: Response) => {
     if (requestId && (chat.userId.toString() !== userId || chat.creationRequestId !== requestId)) {
       return res.status(409).json({ message: "Chat creation request conflicts with an existing chat" });
     }
+    publishChatRealtime({
+      type: "chat-created",
+      userId: String(userId),
+      chat: {
+        _id: String(chat._id), title: chat.title, pinned: chat.pinned, createdAt: chat.createdAt,
+      },
+    });
     return res.status(201).json({
       data: {
         _id: chat._id,
@@ -91,7 +99,12 @@ export const renameChat = async (req: AuthRequest, res: Response) => {
       { $set: { title } },
       { returnDocument: "after" },
     ).select("title pinned createdAt");
-    return chat ? res.json({ data: chat }) : res.status(404).json({ message: "Chat not found" });
+    if (!chat) return res.status(404).json({ message: "Chat not found" });
+    publishChatRealtime({
+      type: "chat-updated", userId: String(req.user._id),
+      chat: { _id: String(chat._id), title: chat.title, pinned: chat.pinned, createdAt: chat.createdAt }, change: "rename",
+    });
+    return res.json({ data: chat });
   } catch (error) {
     return getServerError(res, error, "renameChat");
   }
@@ -120,6 +133,10 @@ export const pinChat = async (req: AuthRequest, res: Response) => {
     if (!chat) {
       return res.status(404).json({ message: "Chat not found" });
     }
+    publishChatRealtime({
+      type: "chat-updated", userId: String(req.user?._id),
+      chat: { _id: String(chat._id), title: chat.title, pinned: chat.pinned, createdAt: chat.createdAt }, change: "pin",
+    });
     return res.status(200).json({ data: chat });
   } catch (error) {
     getServerError(res, error, "pinChat");
@@ -149,6 +166,10 @@ export const unpinChat = async (req: AuthRequest, res: Response) => {
     if (!chat) {
       return res.status(404).json({ message: "Chat not found" });
     }
+    publishChatRealtime({
+      type: "chat-updated", userId: String(req.user?._id),
+      chat: { _id: String(chat._id), title: chat.title, pinned: chat.pinned, createdAt: chat.createdAt }, change: "pin",
+    });
     return res.status(200).json({ data: chat });
   } catch (error) {
     getServerError(res, error, "pinChat");
@@ -237,6 +258,7 @@ export const deleteChat = async (req: AuthRequest, res: Response) => {
       console.warn("Deleted chat history cache could not be removed");
     }
     await Promise.all(imageAttachments.flatMap(({ storageKey }) => storageKey ? [destroyPrivateImage(storageKey).catch(() => undefined)] : []));
+    publishChatRealtime({ type: "chat-deleted", userId: String(req.user?._id), chatId: String(chatExist._id) });
     return res.status(200).json({ id: chatExist._id });
   } catch (error) {
     await session.abortTransaction();

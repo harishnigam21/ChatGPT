@@ -105,3 +105,69 @@ export function subscribeChatSync(listener: (event: ChatSyncEvent) => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+function realtimeUrl(ticket: string) {
+  const url = new URL(process.env.NEXT_PUBLIC_BACKEND_URL || window.location.origin);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.pathname = "/realtime";
+  url.search = new URLSearchParams({ ticket }).toString();
+  return url.toString();
+}
+
+/** Adds authenticated cross-device delivery while BroadcastChannel handles local tabs. */
+export function connectRemoteChatSync(userId: string) {
+  if (typeof window === "undefined" || !userId) return () => {};
+  ensureTransport();
+  let stopped = false;
+  let socket: WebSocket | null = null;
+  let reconnectTimer: number | null = null;
+  let attempt = 0;
+
+  function scheduleReconnect() {
+    if (stopped || reconnectTimer !== null) return;
+    const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+    attempt += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      void connect();
+    }, delay);
+  }
+
+  async function connect() {
+    if (stopped) return;
+    try {
+      const response = await fetch("/api/realtime-ticket", {
+        headers: { "X-Session-Request": "1" },
+        credentials: "include",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) {
+        if (response.status !== 401) scheduleReconnect();
+        return;
+      }
+      const result = await response.json() as { data?: { ticket?: string } };
+      if (typeof result.data?.ticket !== "string") throw new Error("Realtime ticket missing");
+      socket = new WebSocket(realtimeUrl(result.data.ticket));
+      socket.onopen = () => { attempt = 0; };
+      socket.onmessage = (event) => {
+        try { receive(JSON.parse(event.data as string)); } catch { /* Ignore malformed events. */ }
+      };
+      socket.onclose = () => {
+        socket = null;
+        scheduleReconnect();
+      };
+      socket.onerror = () => socket?.close();
+    } catch {
+      scheduleReconnect();
+    }
+  }
+
+  void connect();
+  return () => {
+    stopped = true;
+    if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    socket?.close(1000, "Component unmounted");
+    socket = null;
+  };
+}

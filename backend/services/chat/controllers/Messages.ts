@@ -6,6 +6,7 @@ import Chat from "../models/Chat";
 import Attachment from "../models/Attachment";
 import redisConnect from "../config/connect";
 import { getServerError } from "../utils/serverError";
+import { publishChatRealtime } from "../utils/realtime";
 
 const validRequestId = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
@@ -212,6 +213,7 @@ export async function saveTurn(req: AuthRequest, res: Response) {
           console.warn("Regenerated chat history cache could not be removed");
         }
       }
+      publishChatRealtime({ type: "turn", userId: String(userId), chatId: String(chatId) });
       return res.status(result.status).json({ data: result.data });
     }
     return res.status(result.status).json({ message: result.message });

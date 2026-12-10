@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { addRecentChat, addPinChat, addTurn, deleteChat, renameChat, setUnpinChat, type Message } from "../redux/slices/Chat";
 import { useAppDispatch, useAppSelector } from "../redux/store";
-import { subscribeChatSync } from "./chatSync";
+import { connectRemoteChatSync, subscribeChatSync } from "./chatSync";
 
 export default function ChatRealtime() {
   const dispatch = useAppDispatch();
@@ -15,7 +15,7 @@ export default function ChatRealtime() {
 
   useEffect(() => {
     if (status !== "authenticated" || !userId) return;
-    return subscribeChatSync((event) => {
+    const unsubscribeLocal = subscribeChatSync((event) => {
       if (event.userId !== userId) return;
       if (event.type === "turn") {
         if (event.messages) {
@@ -46,6 +46,11 @@ export default function ChatRealtime() {
         if (currentId === event.chatId.toLowerCase()) router.replace("/");
       }
     });
+    const unsubscribeRemote = connectRemoteChatSync(userId);
+    return () => {
+      unsubscribeLocal();
+      unsubscribeRemote();
+    };
   }, [dispatch, pathname, router, status, userId]);
 
   return null;

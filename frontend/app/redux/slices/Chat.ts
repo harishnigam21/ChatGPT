@@ -122,16 +122,15 @@ const chatSlice = createSlice({
       state.pinChatsList = action.payload;
     },
     addPinChat: (state, action: PayloadAction<RecentChat>) => {
-      state.recentChatsList = state.recentChatsList.filter(
-        (item) => item._id !== action.payload._id,
-      );
-      state.pinChatsList.push(action.payload);
+      const id = action.payload._id;
+      state.recentChatsList = state.recentChatsList.filter((item) => item._id !== id);
+      state.pinChatsList = [action.payload, ...state.pinChatsList.filter((item) => item._id !== id)];
     },
     setUnpinChat: (state, action: PayloadAction<RecentChat>) => {
       const item = action.payload;
-      state.pinChatsList = state.pinChatsList.filter(
-        (inthere) => inthere._id !== item._id,
-      );
+      state.pinChatsList = state.pinChatsList.filter((inthere) => inthere._id !== item._id);
+      // Remove an existing copy first so repeated local/remote events stay idempotent.
+      state.recentChatsList = state.recentChatsList.filter((inthere) => inthere._id !== item._id);
 
       function findInsertIndex(
         chats: RecentChat[],
