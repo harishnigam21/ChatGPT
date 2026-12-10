@@ -6,9 +6,29 @@ import { makeStore, type AppStore } from "./store";
 import { setLoginStatus, setUser, type LoginStatus, type User } from "./slices/User";
 import { loginSwitch } from "./slices/Popup";
 import { setPinChat, setRecentChat, type RecentChat } from "./slices/Chat";
+import { useAppSelector } from "./store";
 import ChatRealtime from "../realtime/ChatRealtime";
 
 export const signOutEventKey = "session-signed-out";
+
+function ThemeSync() {
+  const theme = useAppSelector((state) => state.user.userInfo?.preferences?.theme ?? "system");
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const resolved = theme === "system" ? (media.matches ? "dark" : "light") : theme;
+      root.dataset.theme = resolved;
+      root.style.colorScheme = resolved;
+    };
+    apply();
+    if (theme === "system") media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [theme]);
+
+  return null;
+}
 
 export type SessionSnapshot = {
   status: LoginStatus;
@@ -64,5 +84,5 @@ export function ReduxProvider({
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  return <Provider store={store}><ChatRealtime />{children}</Provider>;
+  return <Provider store={store}><ThemeSync /><ChatRealtime />{children}</Provider>;
 }

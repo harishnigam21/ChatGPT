@@ -621,11 +621,11 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           >
             <div
               aria-hidden="true"
-              className="h-3 w-64 max-w-3/4 rounded-md bg-white/10"
+              className="h-3 w-64 max-w-3/4 rounded-md bg-current opacity-10"
             />
             <div
               aria-hidden="true"
-              className="h-7 w-14 rounded-lg bg-white/10"
+              className="h-7 w-14 rounded-lg bg-current opacity-10"
             />
           </div>
         ) : (

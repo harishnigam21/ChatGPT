@@ -3,7 +3,7 @@ export default function LogoDark() {
     <svg
       aria-label={`${process.env.NEXT_PUBLIC_PROJECT_NAME} logo`}
       data-sidebar-blossom=""
-      fill="white"
+      fill="currentColor"
       focusable="false"
       role="img"
       viewBox="0 0 20 20"

@@ -11,6 +11,7 @@ export type AuthUser = {
   picFallback?: string | null;
   preferences: {
     showMessageNavigator: boolean;
+    theme: "system" | "light" | "dark";
   };
 };
 export interface AuthRequest<

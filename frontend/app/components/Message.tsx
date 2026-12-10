@@ -191,7 +191,7 @@ function AttachmentList({
         ) : (
           <span
             key={attachment.attachmentId}
-            className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/15 bg-black/15 px-3 py-2 text-xs text-txsec"
+            className="inline-flex max-w-full items-center gap-2 rounded-xl border border-borderhl/60 bg-bgtri/60 px-3 py-2 text-xs text-txsec"
           >
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-bgsec text-txpri">
               <PaperclipIcon mimeType={attachment.mimeType} />
@@ -256,7 +256,7 @@ function AttachmentImage({
       className={`group flex w-52 flex-col text-left transition-colors disabled:cursor-wait ${
         flush
           ? "gap-0 rounded-none border-0 bg-transparent p-0"
-          : "gap-1 rounded-xl border border-white/15 bg-black/15 p-1.5 hover:border-white/35"
+          : "gap-1 rounded-xl border border-borderhl/60 bg-bgtri/60 p-1.5 hover:border-borderhl"
       }`}
     >
       {url ? (
@@ -269,7 +269,7 @@ function AttachmentImage({
         <span
           aria-label="Loading image attachment"
           role="status"
-          className={`aspect-4/3 bg-white/10 animate-pulse ${flush ? "rounded-none" : "rounded-lg"}`}
+          className={`aspect-4/3 bg-current opacity-10 animate-pulse ${flush ? "rounded-none" : "rounded-lg"}`}
         />
       )}
       <span className="flex items-center gap-1 truncate px-1 py-1 text-xs text-txsec">

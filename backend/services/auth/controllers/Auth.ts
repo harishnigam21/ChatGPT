@@ -162,15 +162,20 @@ export async function getUser(req: AuthRequest, res: Response) {
 
 export async function updatePreferences(req: AuthRequest, res: Response) {
   const userId = req.user?._id;
-  const { showMessageNavigator } = req.body ?? {};
-  if (!userId || typeof showMessageNavigator !== "boolean") {
+  const { showMessageNavigator, theme } = req.body ?? {};
+  const themeIsValid = theme === undefined || theme === "system" || theme === "light" || theme === "dark";
+  if (!userId || (showMessageNavigator !== undefined && typeof showMessageNavigator !== "boolean") || !themeIsValid ||
+      (showMessageNavigator === undefined && theme === undefined)) {
     return res.status(400).json({ message: "Invalid preference update" });
   }
 
   try {
+    const updates: Record<string, boolean | string> = {};
+    if (showMessageNavigator !== undefined) updates["preferences.showMessageNavigator"] = showMessageNavigator;
+    if (theme !== undefined) updates["preferences.theme"] = theme;
     const user = await User.findByIdAndUpdate(
       userId,
-      { $set: { "preferences.showMessageNavigator": showMessageNavigator } },
+      { $set: updates },
       { new: true, runValidators: true },
     ).select(profileFields).lean();
     if (!user) return res.status(404).json({ message: "Account no longer exists" });

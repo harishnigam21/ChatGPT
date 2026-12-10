@@ -523,10 +523,10 @@ export default function MessageArea({
                       {pending.attachmentNames.map((name, index) => (
                         <span
                           key={`${name}-${index}`}
-                          className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-white/15 bg-black/15 px-2.5 py-1.5 text-xs text-white/80"
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-borderhl/60 bg-bgtri/60 px-2.5 py-1.5 text-xs text-txsec"
                         >
                           <span
-                            className="grid size-5 shrink-0 place-items-center rounded-md bg-white/10"
+                            className="grid size-5 shrink-0 place-items-center rounded-md bg-bgtri"
                             aria-hidden="true"
                           >
                             <Paperclip size={11} />

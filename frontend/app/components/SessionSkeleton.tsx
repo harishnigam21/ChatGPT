@@ -1,4 +1,4 @@
-const placeholder = "rounded-md bg-white/10";
+const placeholder = "rounded-md bg-current opacity-10";
 
 export default function SessionSkeleton() {
   return (
@@ -21,7 +21,7 @@ export default function SessionSkeleton() {
             <div className={`${placeholder} h-3 w-32`} />
           </div>
           <div className="mt-auto flex items-center gap-3 border-t border-border p-1 pt-3">
-            <div className="size-6 shrink-0 rounded-full bg-white/10" />
+            <div className="size-6 shrink-0 rounded-full bg-current opacity-10" />
             <div className={`${placeholder} hidden h-3 w-24 min-[580px]:block`} />
           </div>
         </div>
@@ -31,8 +31,8 @@ export default function SessionSkeleton() {
         <div className="flex w-full max-w-160 flex-col gap-4 rounded-3xl border border-borderhl/60 bg-bgsec p-3">
           <div className={`${placeholder} h-3 w-32`} />
           <div className="flex items-center justify-between">
-            <div className="size-5 rounded-full bg-white/10" />
-            <div className="size-8 rounded-full bg-white/10" />
+            <div className="size-5 rounded-full bg-current opacity-10" />
+            <div className="size-8 rounded-full bg-current opacity-10" />
           </div>
         </div>
       </div>

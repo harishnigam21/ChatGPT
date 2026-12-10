@@ -16,6 +16,7 @@ export function publicProfile(user: {
   picFallbackKey?: string | null;
   preferences?: {
     showMessageNavigator?: boolean;
+    theme?: "system" | "light" | "dark";
   } | null;
 }): AuthUser {
   return {
@@ -30,6 +31,9 @@ export function publicProfile(user: {
     picFallback: user.picFallbackKey ? signedProfilePictureUrl(user.picFallbackKey) : null,
     preferences: {
       showMessageNavigator: user.preferences?.showMessageNavigator !== false,
+      theme: user.preferences?.theme === "light" || user.preferences?.theme === "dark"
+        ? user.preferences.theme
+        : "system",
     },
   };
 }

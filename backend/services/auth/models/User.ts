@@ -13,6 +13,7 @@ export interface IUser extends Document {
   sessionId?: string;
   preferences: {
     showMessageNavigator: boolean;
+    theme: "system" | "light" | "dark";
   };
 }
 const UserSchema = new mongoose.Schema(
@@ -67,6 +68,11 @@ const UserSchema = new mongoose.Schema(
       showMessageNavigator: {
         type: Boolean,
         default: true,
+      },
+      theme: {
+        type: String,
+        enum: ["system", "light", "dark"],
+        default: "system",
       },
     },
   },

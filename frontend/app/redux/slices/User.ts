@@ -15,7 +15,10 @@ export interface User {
 
 export interface UserPreferences {
   showMessageNavigator: boolean;
+  theme: ThemePreference;
 }
+
+export type ThemePreference = "system" | "light" | "dark";
 
 export type LoginStatus =
   | "loading"
@@ -45,6 +48,7 @@ const UserSlice = createSlice({
       if (state.userInfo) {
         state.userInfo.preferences = {
           showMessageNavigator: state.userInfo.preferences?.showMessageNavigator ?? true,
+          theme: state.userInfo.preferences?.theme ?? "system",
           ...action.payload,
         };
       }

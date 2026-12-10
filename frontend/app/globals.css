@@ -40,6 +40,48 @@ body {
   --color-border: #212121;
   --color-borderhl: #4d4d4d;
 }
+
+:root {
+  color-scheme: light dark;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --color-bgpri: #ffffff;
+  --color-bgsec: #f1f3f6;
+  --color-bgtri: #e7ebf0;
+  --color-pri: #1d4ed8;
+  --color-txpri: #111827;
+  --color-txsec: #596273;
+  --color-txter: #667085;
+  --color-border: #d9dee7;
+  --color-borderhl: #aeb8c7;
+}
+
+/* The server cannot read a user's saved preference. Match the OS on the
+   first paint, then ThemeSync applies the persisted choice after hydration. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --color-bgpri: #ffffff;
+    --color-bgsec: #f1f3f6;
+    --color-bgtri: #e7ebf0;
+    --color-pri: #1d4ed8;
+    --color-txpri: #111827;
+    --color-txsec: #596273;
+    --color-txter: #667085;
+    --color-border: #d9dee7;
+    --color-borderhl: #aeb8c7;
+  }
+}
+
+body {
+  color: var(--color-txpri);
+  transition: background-color 180ms ease, color 180ms ease;
+}
 button:disabled {
   opacity: 0.5;
   cursor: none;
