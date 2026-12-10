@@ -1,4 +1,4 @@
-import { trace } from "./trace";
+import { trace, traceError } from "./trace";
 
 type ModelInvokeOptions<T> = {
   primary: () => Promise<T>;
@@ -14,6 +14,13 @@ export async function invokeWithFallback<T>({ primary, fallback, enabled, label 
   } catch (error) {
     if (!enabled) throw error;
     trace("model.fallback", { label, reason: error instanceof Error ? error.message : String(error) });
-    return fallback();
+    try {
+      const response = await fallback();
+      trace("model.fallback.complete", { label });
+      return response;
+    } catch (fallbackError) {
+      traceError("model.fallback.error", fallbackError, { label });
+      throw fallbackError;
+    }
   }
 }

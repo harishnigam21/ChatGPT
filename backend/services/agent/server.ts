@@ -8,10 +8,8 @@ import agentRouter from "./routes/Agent";
 const app = express();
 const PORT = process.env.PORT || 5011;
 app.get("/health/ready", (_req, res) => {
-  const provider = (process.env.AI_PROVIDER || "cloud").trim().toLowerCase();
-  const modelReady = Boolean(process.env.GROQ_API_KEY) || provider === "ollama" || provider === "mock";
   const ready = Boolean(process.env.CHAT_SERVER && process.env.AUTH_SERVER &&
-    process.env.AGENT_CHAT_WRITE_SECRET && modelReady);
+    process.env.AGENT_CHAT_WRITE_SECRET && process.env.GROQ_API_KEY);
   res.status(ready ? 200 : 503).json({ ready });
 });
 app.use(express.json());

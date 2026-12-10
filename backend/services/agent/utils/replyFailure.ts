@@ -44,26 +44,13 @@ export function replyFailure(error: unknown, stage: Stage, timedOut = false) {
   if (upstreamCode === "image_generation_unavailable") {
     return failure(503, "image_generation_unavailable", "The image generation service is temporarily unavailable. Please try again shortly.");
   }
-  if (upstreamCode === "local_model_missing") {
-    return failure(503, "local_model_missing", "The selected local model is not installed. Pull it in Ollama and try again.", false);
-  }
-  if (upstreamCode === "local_model_unavailable") {
-    return failure(503, "local_model_unavailable", "The local model could not be reached. Start Ollama and try again.");
-  }
-  if (upstreamCode === "local_model_empty") {
-    return failure(502, "local_model_empty", "The local model returned an empty reply. Please try again.");
-  }
-
   if (upstreamCode === "web_search_unavailable" || /web search is currently unavailable/i.test(message)) {
     return failure(503, "web_search_unavailable", "Web search is currently unavailable. Try again or turn off Search web to continue without live sources.");
   }
 
   if (timedOut || upstreamStatus === 504 || upstreamStatus === 408 ||
       upstreamCode === "ETIMEDOUT" || upstreamCode === "ECONNABORTED") {
-    const localProvider = ["ollama", "mock"].includes((process.env.AI_PROVIDER || "cloud").trim().toLowerCase());
-    return failure(504, "reply_timeout", localProvider
-      ? "The local model took too long to reply. Your message is still here; try a shorter prompt or start a new chat."
-      : "The request timed out. Your message is still here.");
+    return failure(504, "reply_timeout", "The request timed out. Your message is still here.");
   }
   if (stage === "generation") {
     if (/fetch failed|network error|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i.test(message)) {

@@ -141,8 +141,7 @@ function signedImageUrl(publicId: string, mimeType: string) {
 
 export async function generateAndStoreImage(options: GeneratedImageOptions) {
   const imageProvider = (process.env.IMAGE_GENERATION_PROVIDER || "").trim().toLowerCase();
-  const aiProvider = (process.env.AI_PROVIDER || "cloud").trim().toLowerCase();
-  if (imageProvider === "mock" || ((aiProvider === "ollama" || aiProvider === "mock") && imageProvider !== "google")) {
+  if (imageProvider === "mock") {
     return mockImageDataUrl(options.prompt);
   }
   if (!configuredForStorage()) {

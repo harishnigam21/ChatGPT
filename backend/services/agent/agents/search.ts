@@ -27,11 +27,6 @@ export const searchAgent = async (
     agent: "search",
     provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
   });
-  if (["ollama", "mock"].includes((process.env.AI_PROVIDER || "cloud").trim().toLowerCase())) {
-    trace("agent.complete", { requestId: state.requestId, agent: "search", durationMs: elapsedMs(started), resultCount: 0, disabled: true });
-    trace("handoff", { requestId: state.requestId, from: "search", to: "chat", reason: "local-provider-search-disabled" });
-    return { ...state, searchResults: [], sources: [], images: [] };
-  }
   try {
     const results = await getTavilyModel().invoke({
       query: state.prompt,

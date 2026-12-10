@@ -142,7 +142,6 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     };
     const memory = await getMemory(user._id, id, historyVersion, {
       stored: storedMemory,
-      signal,
       loadRecentHistory,
       loadHistory,
       saveSummary: async (summary, version) => {
@@ -192,7 +191,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       res.flushHeaders();
       res.write(JSON.stringify({ phase: initialPhase }) + "\n");
       // Some local proxies close an otherwise healthy streaming response after
-      // a short idle period. Keep the connection alive while Ollama is thinking.
+      // a short idle period. Keep the connection alive while the provider works.
       const heartbeat = setInterval(() => {
         if (!res.writableEnded && !disconnect.signal.aborted) {
           res.write(JSON.stringify({ phase: initialPhase }) + "\n");
