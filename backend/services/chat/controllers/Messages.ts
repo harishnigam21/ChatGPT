@@ -197,10 +197,12 @@ export async function saveTurn(req: AuthRequest, res: Response) {
             { chatId, requestId, turnId, variant, role: "ai" as const, content: response, images, attachments: [], sources: sources ?? [], ...(usage && { usage }) },
           ];
       const saved = await Message.insertMany(documents, { session });
+      const variantCount = regenerateOf ? variant + 1 : 1;
       return {
         status: 201,
         data: saved.map(({ _id, chatId, role, content, images, attachments, sources, usage, requestId, turnId, variant }) => ({
           _id, chatId, role, content, images, attachments, sources, usage, requestId, turnId, variant,
+          ...(role === "ai" ? { variantIndex: variant, variantCount } : {}),
           ...(regenerateOf && role === "ai" ? { replacedRequestId: regenerateOf } : {}),
         })),
       };
@@ -219,5 +221,55 @@ export async function saveTurn(req: AuthRequest, res: Response) {
     return res.status(result.status).json({ message: result.message });
   } catch (error) {
     return getServerError(res, error, "saveTurn");
+  }
+}
+
+export async function selectTurnVariant(req: AuthRequest, res: Response) {
+  const { id, turnId } = req.params;
+  const { variant } = req.body ?? {};
+  const userId = req.user?._id;
+  if (!userId) return res.status(401).json({ message: "Authentication required" });
+  if (typeof id !== "string" || !isObjectIdOrHexString(id) ||
+      !validRequestId(turnId) || typeof variant !== "number" || !Number.isInteger(variant) || variant < 0 || variant > 100) {
+    return res.status(400).json({ message: "Invalid response version" });
+  }
+
+  try {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const chat = await Chat.findOne({ _id: id, userId }).select("_id").session(session).lean();
+      if (!chat) return { status: 404 as const, message: "Chat not found" };
+
+      const target = await Message.findOne({ chatId: id, turnId, role: "ai", variant })
+        .select(`${messageFields} active`).session(session).lean();
+      if (!target) return { status: 404 as const, message: "Response version not found" };
+
+      if (target.active !== true) {
+        await Message.updateMany(
+          { chatId: id, turnId, role: "ai", active: { $ne: false } },
+          { $set: { active: false } },
+          { session },
+        );
+        await Message.updateOne({ _id: target._id }, { $set: { active: true } }, { session });
+        await Chat.updateOne({ _id: id, userId }, { $inc: { historyVersion: 1 } }, { session });
+      }
+
+      const variantCount = await Message.countDocuments({ chatId: id, turnId, role: "ai" }).session(session);
+      const { active: _active, ...message } = target;
+      return {
+        status: 200 as const,
+        data: { ...message, variantIndex: variant, variantCount },
+      };
+    });
+
+    if (!result.data) return res.status(result.status).json({ message: result.message });
+    try {
+      await redisConnect.del(`chat-history:${userId}:${id}`);
+    } catch {
+      console.warn("Selected response version cache could not be removed");
+    }
+    publishChatRealtime({ type: "turn", userId: String(userId), chatId: id });
+    return res.status(result.status).json({ data: result.data });
+  } catch (error) {
+    return getServerError(res, error, "selectTurnVariant");
   }
 }

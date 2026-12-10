@@ -12,6 +12,8 @@ export interface Message {
   requestId?: string;
   turnId?: string;
   variant?: number;
+  variantIndex?: number;
+  variantCount?: number;
   replacedRequestId?: string;
 }
 export interface ChatUsage {
@@ -216,6 +218,15 @@ const chatSlice = createSlice({
         state.selectedChat.messages = mergeMessages(state.selectedChat.messages);
       }
     },
+    replaceTurnVariant: (state, action: PayloadAction<{ chatId: string; turnId: string; message: Message }>) => {
+      const { chatId, turnId, message } = action.payload;
+      const replace = (messages: Message[]) => {
+        const index = messages.findIndex((item) => item.role === "ai" && item.turnId === turnId);
+        if (index >= 0) messages[index] = message;
+      };
+      replace(state.recentMessagesByChat[chatId] ?? []);
+      if (state.selectedChat?._id === chatId) replace(state.selectedChat.messages);
+    },
     deleteChat: (state, action: PayloadAction<string>) => {
       const id = action.payload;
       if (state.openingChatId === id) state.openingChatId = null;
@@ -248,6 +259,7 @@ export const {
   prependMessages,
   renameChat,
   addTurn,
+  replaceTurnVariant,
   setPinChat,
   addPinChat,
   setUnpinChat,

@@ -11,7 +11,7 @@ import {
   renameChat,
   unpinChat,
 } from "../controllers/Chat";
-import { getTurn, saveMemorySummary, saveTurn } from "../controllers/Messages";
+import { getTurn, saveMemorySummary, saveTurn, selectTurnVariant } from "../controllers/Messages";
 import { getAttachmentForAgent, getAttachmentUrl, uploadAttachment } from "../controllers/Attachments";
 import { getUsage } from "../controllers/Usage";
 const router = express.Router();
@@ -23,6 +23,7 @@ router.route("/usage").get(jwtVerifier, getUsage);
 router.route("/:id").get(jwtVerifier, getChat);
 router.route("/:id").delete(jwtVerifier, deleteChat);
 router.route("/:id").patch(jwtVerifier, renameChat);
+router.patch("/:id/turn/:turnId/variant", jwtVerifier, selectTurnVariant);
 router.route("/title/:id").get(jwtVerifier, getTitle);
 router.get("/turn/:id/:requestId", jwtVerifier, getTurn);
 router.patch("/memory/:id", requireAgent, jwtVerifier, saveMemorySummary);

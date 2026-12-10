@@ -197,12 +197,39 @@ export const getChat = async (req: AuthRequest, res: Response) => {
       .sort({ createdAt: -1, _id: -1 })
       .limit(41)
       .lean();
+    const visibleRows = rows.slice(0, 40).reverse();
+    const turnIds = [...new Set(visibleRows
+      .filter((message) => message.role === "ai" && typeof message.turnId === "string")
+      .map((message) => message.turnId as string))];
+    const variantRows = turnIds.length
+      ? await Message.find({ chatId: chatExist._id, role: "ai", turnId: { $in: turnIds } })
+        .select("_id turnId variant")
+        .sort({ variant: 1, _id: 1 })
+        .lean()
+      : [];
+    const variantsByTurn = new Map<string, typeof variantRows>();
+    for (const variant of variantRows) {
+      if (!variant.turnId) continue;
+      const current = variantsByTurn.get(variant.turnId) ?? [];
+      current.push(variant);
+      variantsByTurn.set(variant.turnId, current);
+    }
+    const messages = visibleRows.map((message) => {
+      if (message.role !== "ai" || !message.turnId) return message;
+      const variants = variantsByTurn.get(message.turnId) ?? [];
+      const variantIndex = variants.findIndex((item) => String(item._id) === String(message._id));
+      return {
+        ...message,
+        variantIndex: variantIndex >= 0 ? variantIndex : message.variant ?? 0,
+        variantCount: variants.length || 1,
+      };
+    });
     return res.status(200).json({
       data: {
         _id: chatExist._id,
         title: chatExist.title,
         pinned: chatExist.pinned,
-        messages: rows.slice(0, 40).reverse(),
+        messages,
         nextCursor: rows.length > 40 ? encodeCursor(rows[39]) : null,
       },
     });

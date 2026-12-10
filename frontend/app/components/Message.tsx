@@ -2,9 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { isValidElement, memo, useEffect, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, FileText, Globe2, ImageIcon, Paperclip, Pencil, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, FileText, Globe2, ImageIcon, LoaderCircle, Paperclip, Pencil, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { Data } from "@/types/data";
+import useApi from "@/hooks/useApi";
+import { useAppDispatch } from "../redux/store";
+import { replaceTurnVariant } from "../redux/slices/Chat";
 import type { ChatAttachment, ChatSource, Message as ChatMessage } from "../redux/slices/Chat";
 import ImagePreview from "./ImagePreview";
 import CopyButton from "./CopyButton";
@@ -140,10 +144,14 @@ export default memo(function Message({ msg, regeneratePrompt, regenerateAttachme
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const { revealed, handlers } = useCopyLongPress();
+  const dispatch = useAppDispatch();
+  const { loading: variantLoading, sendRequest } = useApi<Data<ChatMessage>>();
   const images = msg.images ?? [];
   const attachments = msg.attachments ?? [];
   const sources = msg.sources ?? [];
   const assistant = msg.role === "ai";
+  const variantIndex = msg.variantIndex ?? msg.variant ?? 0;
+  const variantCount = msg.variantCount ?? 1;
   const hasImageAttachment = !assistant && (images.length > 0 || attachments.some((attachment) => attachment.kind === "image"));
   const copyText = () => renderedMessageText(body.current);
   function openAttachmentPreview(url: string) {
@@ -158,6 +166,12 @@ export default memo(function Message({ msg, regeneratePrompt, regenerateAttachme
     window.dispatchEvent(new CustomEvent("chat-regenerate", {
       detail: { chatId: msg.chatId, requestId: msg.requestId, prompt: regeneratePrompt, attachmentIds: regenerateAttachmentIds },
     }));
+  }
+  async function selectVariant(nextIndex: number) {
+    if (!msg.turnId || variantLoading || nextIndex < 0 || nextIndex >= variantCount || nextIndex === variantIndex) return;
+    const result = await sendRequest(`api/chat/${msg.chatId}/turn/${msg.turnId}/variant`, "PATCH", { variant: nextIndex });
+    const selected = result.data?.data;
+    if (result.success && selected) dispatch(replaceTurnVariant({ chatId: msg.chatId, turnId: msg.turnId, message: selected }));
   }
   return (
     <div data-chat-message data-copy-target data-copy-revealed={revealed} {...handlers}
@@ -203,6 +217,17 @@ export default memo(function Message({ msg, regeneratePrompt, regenerateAttachme
       {msg.content && (
         <div className={`copy-tools mt-1 flex gap-0.5 ${assistant ? "justify-start" : "justify-end"}`}>
           <CopyButton text={copyText} label={assistant ? "Copy reply" : "Copy message"} />
+          {assistant && variantCount > 1 && msg.turnId && <span className="copy-action inline-flex shrink-0 items-center gap-0.5 text-xs text-txsec">
+            <button type="button" disabled={variantLoading || variantIndex <= 0} onClick={() => void selectVariant(variantIndex - 1)}
+              aria-label="Show previous response version" className="grid size-6 place-items-center rounded-full hover:bg-bgsec hover:text-txpri disabled:cursor-wait">
+              {variantLoading ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <ChevronLeft size={15} aria-hidden="true" />}
+            </button>
+            <span aria-label={`Response version ${variantIndex + 1} of ${variantCount}`}>{variantIndex + 1}/{variantCount}</span>
+            <button type="button" disabled={variantLoading || variantIndex >= variantCount - 1} onClick={() => void selectVariant(variantIndex + 1)}
+              aria-label="Show next response version" className="grid size-6 place-items-center rounded-full hover:bg-bgsec hover:text-txpri disabled:cursor-wait">
+              <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          </span>}
           {assistant && msg.requestId && regeneratePrompt && <span className="copy-action inline-flex shrink-0">
             <button type="button" onClick={regenerateMessage} aria-label="Regenerate response"
               className="grid size-6 place-items-center rounded-full text-txsec transition-colors hover:bg-bgsec hover:text-txpri focus-visible:outline-2 focus-visible:outline-borderhl">
