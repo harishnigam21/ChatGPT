@@ -46,6 +46,9 @@ export default function MessageArea({
   const pending = useAppSelector(({ chat: state }) =>
     draft || state.pendingTurn?.chatId === chat?._id ? state.pendingTurn : null,
   );
+  const showMessageNavigator = useAppSelector(
+    (state) => state.user.userInfo?.preferences?.showMessageNavigator !== false,
+  );
   const dispatch = useAppDispatch();
   const { loading, sendRequest } = useApi<Data<Chat>>();
   const [failed, setFailed] = useState(false);
@@ -355,10 +358,10 @@ export default function MessageArea({
           </button>
         </div>
       )}
-      {senderMessages.length > 1 && (
+      {showMessageNavigator && senderMessages.length > 1 && (
         <nav
           aria-label="Your message navigator"
-          className="absolute right-1 top-1/2 z-10 flex self-center max-h-[75%] -translate-y-1/2 flex-col gap-2 scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur "
+          className="absolute right-1 top-1/2 z-10 flex self-center max-h-[75%] -translate-y-1/2 flex-col gap-2 scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur"
         >
           {senderMessages.map((message) => {
             const label =

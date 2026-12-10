@@ -11,6 +11,9 @@ export interface IUser extends Document {
   password: string;
   refreshToken: string;
   sessionId?: string;
+  preferences: {
+    showMessageNavigator: boolean;
+  };
 }
 const UserSchema = new mongoose.Schema(
   {
@@ -59,6 +62,12 @@ const UserSchema = new mongoose.Schema(
       type: String,
       select: false,
       default: "",
+    },
+    preferences: {
+      showMessageNavigator: {
+        type: Boolean,
+        default: true,
+      },
     },
   },
   { timestamps: true },

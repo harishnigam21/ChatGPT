@@ -10,6 +10,11 @@ export interface User {
   gender?: string;
   dob?: string;
   email: string;
+  preferences: UserPreferences;
+}
+
+export interface UserPreferences {
+  showMessageNavigator: boolean;
 }
 
 export type LoginStatus =
@@ -36,6 +41,14 @@ const UserSlice = createSlice({
       const data = action.payload;
       state.userInfo = data;
     },
+    setUserPreferences: (state, action: PayloadAction<Partial<UserPreferences>>) => {
+      if (state.userInfo) {
+        state.userInfo.preferences = {
+          showMessageNavigator: state.userInfo.preferences?.showMessageNavigator ?? true,
+          ...action.payload,
+        };
+      }
+    },
     setLoginStatus: (
       state,
       action: PayloadAction<LoginStatus>,
@@ -45,5 +58,5 @@ const UserSlice = createSlice({
     },
   },
 });
-export const { setUser, setLoginStatus } = UserSlice.actions;
+export const { setUser, setUserPreferences, setLoginStatus } = UserSlice.actions;
 export default UserSlice.reducer;

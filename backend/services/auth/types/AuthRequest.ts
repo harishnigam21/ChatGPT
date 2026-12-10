@@ -9,6 +9,9 @@ export type AuthUser = {
   fid: string | null;
   pic?: string | null;
   picFallback?: string | null;
+  preferences: {
+    showMessageNavigator: boolean;
+  };
 };
 export interface AuthRequest<
   P = any,

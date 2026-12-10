@@ -2,7 +2,7 @@ import type { Types } from "mongoose";
 import type { AuthUser } from "../types/AuthRequest";
 import { signedProfilePictureUrl } from "./cloudinary";
 
-export const profileFields = "firstName lastName email gender dob fid pic picFallbackKey";
+export const profileFields = "firstName lastName email gender dob fid pic picFallbackKey preferences";
 
 export function publicProfile(user: {
   _id: Types.ObjectId;
@@ -14,6 +14,9 @@ export function publicProfile(user: {
   fid?: string | null;
   pic?: string | null;
   picFallbackKey?: string | null;
+  preferences?: {
+    showMessageNavigator?: boolean;
+  } | null;
 }): AuthUser {
   return {
     _id: user._id.toString(),
@@ -25,5 +28,8 @@ export function publicProfile(user: {
     fid: user.fid ?? null,
     pic: user.pic ?? null,
     picFallback: user.picFallbackKey ? signedProfilePictureUrl(user.picFallbackKey) : null,
+    preferences: {
+      showMessageNavigator: user.preferences?.showMessageNavigator !== false,
+    },
   };
 }

@@ -159,3 +159,24 @@ export async function getUser(req: AuthRequest, res: Response) {
   res.set("Cache-Control", "no-store");
   return res.status(200).json({ data: req.user });
 }
+
+export async function updatePreferences(req: AuthRequest, res: Response) {
+  const userId = req.user?._id;
+  const { showMessageNavigator } = req.body ?? {};
+  if (!userId || typeof showMessageNavigator !== "boolean") {
+    return res.status(400).json({ message: "Invalid preference update" });
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      userId,
+      { $set: { "preferences.showMessageNavigator": showMessageNavigator } },
+      { new: true, runValidators: true },
+    ).select(profileFields).lean();
+    if (!user) return res.status(404).json({ message: "Account no longer exists" });
+    res.set("Cache-Control", "no-store");
+    return res.json({ data: publicProfile(user) });
+  } catch (error) {
+    return getServerError(res, error, "updatePreferences");
+  }
+}

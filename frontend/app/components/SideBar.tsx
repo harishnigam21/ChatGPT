@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, PenSquare } from "lucide-react";
+import { BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, PenSquare, Settings2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
@@ -12,12 +12,14 @@ import { signOutEventKey } from "../redux/provider";
 import { startNewChat } from "../redux/slices/Chat";
 import UserAvatar from "./UserAvatar";
 import UsageBilling from "./UsageBilling";
+import UserSettings from "./UserSettings";
 
 export default function SideBar({ children }: { children: ReactNode }) {
   const [signingOut, setSigningOut] = useState(false);
   const [desktopExpanded, setDesktopExpanded] = useState(true);
   const [mobilePath, setMobilePath] = useState<string | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const { userInfo, loginStatus } = useAppSelector((store) => store.user);
   const pathname = usePathname();
@@ -115,6 +117,10 @@ export default function SideBar({ children }: { children: ReactNode }) {
                   onClick={() => { setUsageOpen(true); setMobilePath(null); }} className="grid size-7 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
                   <BarChart3 size={16} aria-hidden="true" />
                 </button>
+                <button type="button" aria-label="Open user settings" title="User settings"
+                  onClick={() => { setSettingsOpen(true); setMobilePath(null); }} className="grid size-7 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
+                  <Settings2 size={16} aria-hidden="true" />
+                </button>
                 <button type="button" aria-label={signingOut ? "Signing out" : "Sign out"} aria-busy={signingOut} disabled={signingOut}
                   onClick={() => void handleSignOut()} className="grid size-7 place-items-center rounded-lg hover:bg-bgsec focus-visible:outline-2 focus-visible:outline-borderhl">
                   <LogOut size={16} aria-hidden="true" />
@@ -128,6 +134,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <UsageBilling open={usageOpen} onClose={() => setUsageOpen(false)} />
+      <UserSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </aside>
   );
 }
