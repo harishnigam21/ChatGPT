@@ -6,6 +6,7 @@ import { AuthRequest } from "../types/AuthRequest";
 import { getMemory, type HistoryMessage, type StoredMemory } from "../config/memory";
 import { replyFailure } from "../utils/replyFailure";
 import type { AgentAttachment, AgentMode, AgentState, ModelPreference } from "../graph/state";
+import { elapsedMs, trace, traceError } from "../utils/trace";
 
 function visibleText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -66,10 +67,30 @@ export const Agent = async (req: AuthRequest, res: Response) => {
   }
 
   const id = chatId.toLowerCase();
+  const requestStarted = performance.now();
+  trace("request.start", {
+    requestId,
+    chatId: id,
+    mode: selectedMode,
+    model: selectedModel,
+    provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
+    promptChars: prompt.length,
+    attachmentCount: Array.isArray(attachmentIds) ? attachmentIds.length : 0,
+  });
   const disconnect = new AbortController();
   const deadline = AbortSignal.timeout(85_000);
   const signal = AbortSignal.any([disconnect.signal, deadline]);
-  const onClose = () => { if (!res.writableEnded) disconnect.abort(); };
+  const onClose = () => {
+    if (!res.writableEnded && !disconnect.signal.aborted) {
+      trace("request.aborted", {
+        requestId,
+        chatId: id,
+        reason: "client-disconnected",
+        durationMs: elapsedMs(requestStarted),
+      });
+      disconnect.abort(new Error("Client disconnected before the reply completed."));
+    }
+  };
   res.once("close", onClose);
   const chat = axios.create({
     baseURL: `${process.env.CHAT_SERVER}/api/chat`,
@@ -90,6 +111,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       if (previousPrompt !== prompt) {
         return res.status(409).json({ message: "This request ID already belongs to another prompt" });
       }
+      trace("request.complete", { requestId, chatId: id, reason: "idempotent-replay", durationMs: elapsedMs(requestStarted) });
       return res.json(previous);
     }
     const historyVersion = typeof previous.historyVersion === "number" ? previous.historyVersion : 0;
@@ -120,6 +142,7 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     };
     const memory = await getMemory(user._id, id, historyVersion, {
       stored: storedMemory,
+      signal,
       loadRecentHistory,
       loadHistory,
       saveSummary: async (summary, version) => {
@@ -154,16 +177,28 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     }
     stage = "generation";
     const generationStarted = performance.now();
+    trace("generation.start", { requestId, chatId: id, mode: selectedMode, model: selectedModel });
     let result: Partial<AgentState> = {};
     const streamReply = req.get("Accept") === "application/x-ndjson";
     if (streamReply) {
+      const initialPhase = selectedMode === "image" || (selectedMode === "auto" && isImageGenerationPrompt(prompt))
+        ? "generating-image" as const
+        : "thinking" as const;
       res.set({
         "Content-Type": "application/x-ndjson; charset=utf-8",
         "Cache-Control": "no-store, no-transform",
         "X-Accel-Buffering": "no",
       });
       res.flushHeaders();
-      res.write(JSON.stringify({ phase: selectedMode === "image" || (selectedMode === "auto" && isImageGenerationPrompt(prompt)) ? "generating-image" : "thinking" }) + "\n");
+      res.write(JSON.stringify({ phase: initialPhase }) + "\n");
+      // Some local proxies close an otherwise healthy streaming response after
+      // a short idle period. Keep the connection alive while Ollama is thinking.
+      const heartbeat = setInterval(() => {
+        if (!res.writableEnded && !disconnect.signal.aborted) {
+          res.write(JSON.stringify({ phase: initialPhase }) + "\n");
+        }
+      }, 8_000);
+      res.once("close", () => clearInterval(heartbeat));
       const chunks = await graph.stream({
         prompt,
         mode: selectedMode,
@@ -207,6 +242,14 @@ export const Agent = async (req: AuthRequest, res: Response) => {
     signal.throwIfAborted();
     const reply = visibleText(result.aiResponse);
     if (!reply.trim()) throw new Error("The provider returned an empty reply");
+    trace("generation.complete", {
+      requestId,
+      chatId: id,
+      agent: result.agent,
+      durationMs: elapsedMs(generationStarted),
+      responseChars: reply.length,
+      imageCount: Array.isArray(result.images) ? result.images.length : 0,
+    });
     stage = "saving";
     if (streamReply) res.write(JSON.stringify({ phase: "saving" }) + "\n");
     console.info("Agent generation", { durationMs: Math.round(performance.now() - generationStarted) });
@@ -221,20 +264,31 @@ export const Agent = async (req: AuthRequest, res: Response) => {
       sources: result.sources,
       images: result.images,
     }, { headers: { "X-Agent-Write-Secret": secret } });
+    trace("request.complete", { requestId, chatId: id, agent: result.agent, durationMs: elapsedMs(requestStarted) });
     if (streamReply) return res.end(JSON.stringify(turn) + "\n");
     return res.json(turn);
   } catch (error) {
-    if (disconnect.signal.aborted) return;
+    if (disconnect.signal.aborted) {
+      traceError("request.aborted", error, {
+        requestId,
+        chatId: id,
+        stage,
+        reason: deadline.aborted ? "deadline" : "client-disconnected",
+        durationMs: elapsedMs(requestStarted),
+      });
+      return;
+    }
     const { status, code, message, retryable, retryAfterSeconds, upstreamStatus, upstreamCode } =
       replyFailure(error, stage, deadline.aborted);
-    const requestId = req.get("X-Request-Id");
-    console.warn("Chat reply failed", { requestId, stage, code, status, upstreamStatus, upstreamCode, retryAfterSeconds });
+    const requestHeaderId = req.get("X-Request-Id");
+    traceError("request.error", error, { requestId: requestId || requestHeaderId || undefined, chatId: id, stage, code, status, durationMs: elapsedMs(requestStarted) });
+    console.warn("Chat reply failed", { requestId: requestHeaderId || requestId, stage, code, status, upstreamStatus, upstreamCode, retryAfterSeconds });
     if (res.headersSent) {
       return res.end(JSON.stringify({ error: message, code, status, retryable, retryAfterSeconds, requestId }) + "\n");
     }
     if (retryAfterSeconds) res.set("Retry-After", String(retryAfterSeconds));
     return res.status(status).json({
-      message, code, retryable, retryAfterSeconds, requestId,
+      message, code, retryable, retryAfterSeconds, requestId: requestHeaderId || requestId,
       ...(status === 401 && { issue: "not authenticated" }),
     });
   } finally {

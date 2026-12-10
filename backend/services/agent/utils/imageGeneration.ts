@@ -34,6 +34,12 @@ function configuredForStorage() {
   return Boolean(process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET);
 }
 
+function mockImageDataUrl(prompt: string) {
+  const safePrompt = prompt.replace(/[<>&"']/g, "").slice(0, 180);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#233b78"/><stop offset="1" stop-color="#7b2f75"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><circle cx="512" cy="420" r="220" fill="#ffffff" opacity=".12"/><text x="512" y="470" text-anchor="middle" fill="white" font-family="Arial,sans-serif" font-size="42">Mock image</text><text x="512" y="530" text-anchor="middle" fill="#ffffff" opacity=".82" font-family="Arial,sans-serif" font-size="24">${safePrompt}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 function imageFormat(mimeType: string) {
   if (mimeType === "image/jpeg") return "jpg";
   if (mimeType === "image/webp") return "webp";
@@ -134,6 +140,11 @@ function signedImageUrl(publicId: string, mimeType: string) {
 }
 
 export async function generateAndStoreImage(options: GeneratedImageOptions) {
+  const imageProvider = (process.env.IMAGE_GENERATION_PROVIDER || "").trim().toLowerCase();
+  const aiProvider = (process.env.AI_PROVIDER || "cloud").trim().toLowerCase();
+  if (imageProvider === "mock" || ((aiProvider === "ollama" || aiProvider === "mock") && imageProvider !== "google")) {
+    return mockImageDataUrl(options.prompt);
+  }
   if (!configuredForStorage()) {
     throw imageError("image_storage_configuration", "Image storage is not configured. Add Cloudinary settings to the agent service.", 503);
   }

@@ -1,6 +1,7 @@
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { getModel } from "../config/llmModels";
 import { AgentState } from "./state";
+import { elapsedMs, trace, traceError } from "../utils/trace";
 
 const imageVerb = "(?:generate|create|draw|make|render|paint|illustrate|design|banao|bana)";
 const imageNoun = "(?:image|picture|photo|illustration|artwork|wallpaper|poster|portrait|logo|tasveer)";
@@ -16,8 +17,16 @@ export const router = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
-  if (state.mode && state.mode !== "auto") return { agent: state.mode };
-  if (isImageGenerationPrompt(state.prompt)) return { agent: "image" };
+  const started = performance.now();
+  trace("router.start", { requestId: state.requestId, mode: state.mode, promptChars: state.prompt.length });
+  if (state.mode && state.mode !== "auto") {
+    trace("router.complete", { requestId: state.requestId, agent: state.mode, reason: "explicit-mode", durationMs: elapsedMs(started) });
+    return { agent: state.mode };
+  }
+  if (isImageGenerationPrompt(state.prompt)) {
+    trace("router.complete", { requestId: state.requestId, agent: "image", reason: "image-intent", durationMs: elapsedMs(started) });
+    return { agent: "image" };
+  }
   const model = await getModel("router");
   const prompt = `You are an intent-classification router for an AI assistant network. Your sole task is to analyze the user's input context and select the single most appropriate agent to handle the request.
 
@@ -34,9 +43,14 @@ Rules & Constraints:
 
 Context Input:${state.prompt}`;
 
-  const started = performance.now();
-  const response = await (model as any).invoke(prompt, config);
-  console.info("Agent routing", { durationMs: Math.round(performance.now() - started) });
-  const route = String(response.content).trim().toLowerCase();
-  return { agent: route === "coding" || route === "search" || route === "image" ? route : "chat" };
+  try {
+    const response = await (model as any).invoke(prompt, config);
+    const route = String(response.content).trim().toLowerCase();
+    const agent = route === "coding" || route === "search" || route === "image" ? route : "chat";
+    trace("router.complete", { requestId: state.requestId, agent, reason: "model-classification", durationMs: elapsedMs(started) });
+    return { agent };
+  } catch (error) {
+    traceError("router.error", error, { requestId: state.requestId, durationMs: elapsedMs(started) });
+    throw error;
+  }
 };

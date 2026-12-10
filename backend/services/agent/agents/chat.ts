@@ -7,13 +7,22 @@ import {
 import { getModel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 import { invokeWithFallback } from "../utils/modelInvoke";
+import { elapsedMs, trace, traceError } from "../utils/trace";
 
 export const chatAgent = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
+  const started = performance.now();
   const attachments = state.attachments ?? [];
   const hasImageAttachment = attachments.some((attachment) => attachment.kind === "image" && attachment.imageUrl);
+  trace("agent.start", {
+    requestId: state.requestId,
+    agent: "chat",
+    provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
+    modelPreference: state.modelPreference,
+    hasImageAttachment,
+  });
   const model = await getModel("chat", {
     multimodal: hasImageAttachment,
     preference: state.modelPreference,
@@ -80,16 +89,32 @@ Answer the user's question using the information above. Treat attached documents
     ? new HumanMessage({ content: [{ type: "text", text: requestText }, ...imageBlocks] })
     : new HumanMessage(requestText));
 
+  trace("agent.context", {
+    requestId: state.requestId,
+    agent: "chat",
+    historyMessages: state.history.length,
+    historyChars: state.history.reduce((total, message) => total + message.content.length, 0),
+    memoryChars: state.memorySummary?.length ?? 0,
+    attachmentCount: attachments.length,
+  });
+
 
   const fallback = state.modelPreference === "detailed" && !hasImageAttachment
     ? await getModel("chat", { preference: "fast" })
     : null;
-  const response = await invokeWithFallback<any>({
-    primary: () => (model as any).invoke(messages, config),
-    fallback: () => (fallback as any).invoke(messages, config),
-    enabled: fallback !== null,
-    label: "Detailed chat model",
-  });
+  let response: any;
+  try {
+    response = await invokeWithFallback<any>({
+      primary: () => (model as any).invoke(messages, config),
+      fallback: () => (fallback as any).invoke(messages, config),
+      enabled: fallback !== null,
+      label: "Detailed chat model",
+    });
+  } catch (error) {
+    traceError("agent.error", error, { requestId: state.requestId, agent: "chat", durationMs: elapsedMs(started) });
+    throw error;
+  }
+  trace("agent.complete", { requestId: state.requestId, agent: "chat", durationMs: elapsedMs(started), responseChars: typeof response.content === "string" ? response.content.length : 0 });
 
   return {
     ...state,

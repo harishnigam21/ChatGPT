@@ -3,12 +3,21 @@ import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages
 import { getModel } from "../config/llmModels";
 import { AgentState } from "../graph/state";
 import { invokeWithFallback } from "../utils/modelInvoke";
+import { elapsedMs, trace, traceError } from "../utils/trace";
 
 export const codingAgent = async (
   state: AgentState,
   config?: RunnableConfig,
 ): Promise<Partial<AgentState>> => {
+  const started = performance.now();
   const hasImageAttachment = state.attachments?.some((attachment) => attachment.kind === "image" && attachment.imageUrl) ?? false;
+  trace("agent.start", {
+    requestId: state.requestId,
+    agent: "coding",
+    provider: (process.env.AI_PROVIDER || "cloud").trim().toLowerCase(),
+    modelPreference: state.modelPreference,
+    hasImageAttachment,
+  });
   const model = await getModel("coding", {
     multimodal: hasImageAttachment,
     preference: state.modelPreference,
@@ -33,12 +42,19 @@ export const codingAgent = async (
   const fallback = state.modelPreference === "detailed" && !hasImageAttachment
     ? await getModel("coding", { preference: "fast" })
     : null;
-  const response = await invokeWithFallback<any>({
-    primary: () => (model as any).invoke(messages, config),
-    fallback: () => (fallback as any).invoke(messages, config),
-    enabled: fallback !== null,
-    label: "Detailed coding model",
-  });
+  let response: any;
+  try {
+    response = await invokeWithFallback<any>({
+      primary: () => (model as any).invoke(messages, config),
+      fallback: () => (fallback as any).invoke(messages, config),
+      enabled: fallback !== null,
+      label: "Detailed coding model",
+    });
+  } catch (error) {
+    traceError("agent.error", error, { requestId: state.requestId, agent: "coding", durationMs: elapsedMs(started) });
+    throw error;
+  }
+  trace("agent.complete", { requestId: state.requestId, agent: "coding", durationMs: elapsedMs(started), responseChars: typeof response.content === "string" ? response.content.length : 0 });
 
   return { ...state, aiResponse: response.content };
 };

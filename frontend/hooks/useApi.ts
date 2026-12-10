@@ -179,12 +179,16 @@ const useApi = <T = unknown>() => {
         const timedOut = err instanceof DOMException && err.name === "TimeoutError";
         const cancelled = err instanceof DOMException && err.name === "AbortError";
         const streamError = err instanceof ReplyStreamError ? err : null;
+        const streamingRequest = customHeaders.Accept === "application/x-ndjson";
         const internalErrorStatus = streamError?.status ?? (timedOut ? 504 : cancelled ? 499 : 503);
         setStatus(internalErrorStatus);
 
         const errorMessage = timedOut ? "The request timed out. Please retry."
           : cancelled ? "Request stopped."
-          : err instanceof TypeError ? "Couldn't reach the service. Check your connection and retry."
+          : err instanceof TypeError
+            ? (streamingRequest
+              ? "The AI response stream was interrupted. Please retry."
+              : "Couldn't reach the service. Check your connection and retry.")
           : err instanceof Error ? err.message : "Unexpected error";
 
         setError(errorMessage);
