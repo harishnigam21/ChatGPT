@@ -57,8 +57,7 @@ app.use(cors(corsOptions));
 
 app.get("/api/realtime-ticket", jwtVerifier, (req, res) => {
   try {
-    const token = req.headers.authorization?.split(" ")[1];
-    const payload = token ? jwt.verify(token, process.env.ACCESS_TOKEN_KEY as string) as JwtPayload : null;
+    const payload = req.auth as JwtPayload | undefined;
     if (!payload?.id || typeof payload.id !== "string") {
       return res.status(401).json({ message: "Authentication required" });
     }

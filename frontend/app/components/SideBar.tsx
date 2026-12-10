@@ -10,7 +10,7 @@ import { loginSwitch } from "../redux/slices/Popup";
 import { useAppDispatch, useAppSelector } from "../redux/store";
 import { signOutEventKey } from "../redux/provider";
 import { startNewChat } from "../redux/slices/Chat";
-import ImagePreview from "./ImagePreview";
+import UserAvatar from "./UserAvatar";
 import UsageBilling from "./UsageBilling";
 
 export default function SideBar({ children }: { children: ReactNode }) {
@@ -107,8 +107,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
           {userInfo && loginStatus === "authenticated" ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {(userInfo.pic || userInfo.picFallback) ? <ImagePreview src={userInfo.pic || userInfo.picFallback!} fallbackSrc={userInfo.picFallback} alt="" className="size-6 shrink-0 rounded-full" />
-                  : <span className="grid size-6 shrink-0 place-items-center rounded-full bg-bgsec text-xs">{userInfo.firstName[0]}</span>}
+                <UserAvatar user={userInfo} className="size-6 shrink-0 text-xs" />
                 <span className={`truncate text-sm ${contentVisible ? "inline" : "hidden"}`}>{userInfo.firstName} {userInfo.lastName}</span>
               </div>
               <div className="flex shrink-0 items-center gap-1">

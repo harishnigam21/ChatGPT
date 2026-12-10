@@ -1,6 +1,14 @@
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: jwt.JwtPayload;
+    }
+  }
+}
+
 const jwtVerifier = (
   req: Request,
   res: Response,
@@ -32,11 +40,13 @@ const jwtVerifier = (
       });
     }
 
-    jwt.verify(
+    const verified = jwt.verify(
       token,
       process.env.ACCESS_TOKEN_KEY as string,
+      { algorithms: ["HS256"] },
     );
 
+    req.auth = typeof verified === "object" ? verified : undefined;
     req.headers.authorization = header;
 
     next();
