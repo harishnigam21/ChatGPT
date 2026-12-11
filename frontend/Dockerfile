@@ -2,6 +2,7 @@ FROM node:22-alpine AS deps
 
 WORKDIR /app
 
+RUN npm install --global npm@12.2.2
 COPY package*.json ./
 RUN npm ci
 
