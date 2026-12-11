@@ -22,6 +22,7 @@ import {
 } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../redux/store";
 import useApi from "@/hooks/useApi";
+import { composerDraftKey, updateDraft, useComposerDraft } from "@/hooks/useComposerDraft";
 import toast, { Toaster } from "react-hot-toast";
 import { Data } from "@/types/data";
 import {
@@ -108,7 +109,6 @@ function routeChatId(pathname: string) {
 }
 
 function ChatArea({ children }: { children: React.ReactNode }) {
-  const [input, setInput] = useState("");
   const [mode, setMode] = useState<AgentMode>("auto");
   const [modelPreference, setModelPreference] =
     useState<ModelPreference>("fast");
@@ -144,6 +144,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const store = useAppStore();
   const router = useRouter();
   const pathname = usePathname();
+  const [input, setInput] = useComposerDraft(
+    userInfo ? composerDraftKey(userInfo._id, routeChatId(pathname)) : null,
+  );
   const { sendRequest } = useApi();
   const [retryingSession, retrySession] = useTransition();
   const [openingChat, openChat] = useTransition();
@@ -226,7 +229,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener("chat-edit", onEditMessage);
     return () => window.removeEventListener("chat-edit", onEditMessage);
-  }, []);
+  }, [setInput]);
 
   const delayRetry = useCallback((seconds: number) => {
     cooldown.current = Math.max(
@@ -304,7 +307,6 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       const controller = new AbortController();
       activeRequest.current = controller;
       setFailure(null);
-      setInput((draft) => (draft.trim() === prompt ? "" : draft));
 
       let canRetry = true;
       let failureCode: string | undefined;
@@ -377,6 +379,16 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         }
         if (!attempt.files?.length) attempt.files = undefined;
         attempt.attachmentIds = attachmentIds;
+        let queuedDelta = "";
+        let replyFrame: number | null = null;
+        function flushReplyDelta() {
+          replyFrame = null;
+          const delta = queuedDelta;
+          queuedDelta = "";
+          if (delta && !controller.signal.aborted) {
+            dispatch(addReplyDelta({ requestId: attempt.requestId, delta }));
+          }
+        }
         const result = await sendRequest(
           "api/agent/chat",
           "POST",
@@ -395,11 +407,16 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           true,
           true,
           AbortSignal.any([controller.signal, AbortSignal.timeout(95_000)]),
-          (delta) =>
-            dispatch(addReplyDelta({ requestId: attempt.requestId, delta })),
+          (delta) => {
+            queuedDelta += delta;
+            replyFrame ??= requestAnimationFrame(flushReplyDelta);
+          },
           (phase) =>
             dispatch(setTurnPhase({ requestId: attempt.requestId, phase })),
-        );
+        ).finally(() => {
+          if (replyFrame !== null) cancelAnimationFrame(replyFrame);
+          flushReplyDelta();
+        });
         const messages = (result.data as Data<Message[]> | null)?.data;
         if (!result.success || !messages?.length) {
           canRetry = result.retryable !== false;
@@ -409,6 +426,11 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           throw new Error(result.error || "Could not send the message.");
         }
         if (isCurrent()) {
+          if (!attempt.regenerateOf) {
+            updateDraft(composerDraftKey(attempt.userId, routeChatId(attempt.origin)),
+              (draft) => (draft.trim() === prompt ? "" : draft),
+            );
+          }
           dispatch(addTurn({ chatId: attempt.chatId, messages }));
           setAttachments([]);
           setAttachmentError(null);
@@ -441,8 +463,10 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           retryable: canRetry,
           stopped: controller.signal.aborted,
         });
-        if (belongsToCurrentView()) {
-          setInput((draft) => draft || prompt);
+        if (belongsToCurrentView() && !attempt.regenerateOf) {
+          updateDraft(composerDraftKey(attempt.userId, routeChatId(attempt.origin)),
+            (draft) => draft || prompt,
+          );
         }
       } finally {
         if (isCurrent()) dispatch(setPendingTurn(null));
@@ -568,7 +592,9 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   }
 
   function continueInNewChat(attempt: SendAttempt) {
-    setInput((draft) => (draft.trim() ? draft : attempt.prompt));
+    updateDraft(composerDraftKey(attempt.userId, ""),
+      (draft) => (draft.trim() ? draft : attempt.prompt),
+    );
     setFailure(null);
     dispatch(startNewChat());
     router.push("/");
@@ -715,7 +741,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )}
         {/* input area */}
-        <div className="w-full flex justify-center backdrop-blur-xs -mt-10 z-50">
+        <div className="w-full flex justify-center backdrop-blur-xs z-50">
           <div className="w-full max-w-200 shrink-0 px-4 sm:px-6">
             {retryIn > 0 && (!showFailure || !failure?.retryable) && (
               <p className="mb-2 px-2 text-xs text-txsec">

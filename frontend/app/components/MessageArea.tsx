@@ -554,7 +554,7 @@ export default function MessageArea({
         <button
           type="button"
           onClick={jumpToLatest}
-          className="absolute bottom-20 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-borderhl bg-bgsec px-3 py-2 text-xs text-txpri shadow-lg hover:bg-bgtri"
+          className="absolute bottom-5 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-borderhl bg-bgsec px-3 py-2 text-xs text-txpri shadow-lg hover:bg-bgtri"
         >
           <ArrowDown size={14} aria-hidden="true" />
           Jump to latest

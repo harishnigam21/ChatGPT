@@ -22,15 +22,14 @@ export default function UserSettings({
   const [optimisticTheme, setOptimisticTheme] = useState<ThemePreference | null>(null);
   if (!open || !user) return null;
 
-  const showMessageNavigator =
-    optimisticNavigator ?? user.preferences?.showMessageNavigator ?? true;
-  const theme = optimisticTheme ?? user.preferences?.theme ?? "system";
+  const previousPreferences: UserPreferences = {
+    showMessageNavigator: user.preferences?.showMessageNavigator ?? true,
+    theme: user.preferences?.theme ?? "system",
+  };
+  const showMessageNavigator = optimisticNavigator ?? previousPreferences.showMessageNavigator;
+  const theme = optimisticTheme ?? previousPreferences.theme;
 
   async function savePreferences(update: Partial<UserPreferences>) {
-    const previousPreferences: UserPreferences = {
-      showMessageNavigator: user.preferences?.showMessageNavigator ?? true,
-      theme: user.preferences?.theme ?? "system",
-    };
     // Apply locally first so the UI (including the workspace theme) responds
     // immediately; restore the previous value if the server rejects the save.
     dispatch(setUserPreferences(update));
