@@ -9,6 +9,7 @@ import {
   pinChat,
   recentChatList,
   renameChat,
+  searchMessages,
   unpinChat,
 } from "../controllers/Chat";
 import { getTurn, saveMemorySummary, saveTurn, selectTurnVariant } from "../controllers/Messages";
@@ -20,6 +21,7 @@ router.route("/pin/:id").patch(jwtVerifier, pinChat);
 router.route("/unpin/:id").patch(jwtVerifier, unpinChat);
 router.route("/recent").get(jwtVerifier, recentChatList);
 router.route("/usage").get(jwtVerifier, getUsage);
+router.get("/search", jwtVerifier, searchMessages);
 router.route("/:id").get(jwtVerifier, getChat);
 router.route("/:id").delete(jwtVerifier, deleteChat);
 router.route("/:id").patch(jwtVerifier, renameChat);

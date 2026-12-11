@@ -38,7 +38,7 @@ import {
   startNewChat,
 } from "../redux/slices/Chat";
 import { loginSwitch } from "../redux/slices/Popup";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import MessageArea from "./MessageArea";
 import { publishChatSync } from "../realtime/chatSync";
 
@@ -144,6 +144,8 @@ function ChatArea({ children }: { children: React.ReactNode }) {
   const store = useAppStore();
   const router = useRouter();
   const pathname = usePathname();
+  const messageTargets = useSearchParams().getAll("message");
+  const viewingMessage = Boolean(routeChatId(pathname)) && messageTargets.length === 1 && /^[0-9a-f]{24}$/i.test(messageTargets[0]);
   const [input, setInput] = useComposerDraft(
     userInfo ? composerDraftKey(userInfo._id, routeChatId(pathname)) : null,
   );
@@ -169,7 +171,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
       ? selectedChat
       : null;
   const showingDraft = pathname === "/" && pending?.origin === "/";
-  const showLocalTranscript = showingDraft || openingTranscript !== null;
+  const showLocalTranscript = !viewingMessage && (showingDraft || openingTranscript !== null);
   const canStop =
     pending && (showingDraft || routeChatId(pathname) === pending.chatId);
   const countingDown = retryIn > 0;
@@ -676,7 +678,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
         <div className={showLocalTranscript ? "hidden" : "contents"}>
           {children}
         </div>
-        {showFailure && failure && (
+        {!viewingMessage && showFailure && failure && (
           <div className="w-full max-w-3xl shrink-0 px-4 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-borderhl bg-bgsec/75 px-3 py-2.5">
               <div
@@ -741,7 +743,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )}
         {/* input area */}
-        <div className="w-full flex justify-center backdrop-blur-xs z-50">
+        {!viewingMessage && <div className="w-full flex justify-center backdrop-blur-xs z-50">
           <div className="w-full max-w-200 shrink-0 px-4 sm:px-6">
             {retryIn > 0 && (!showFailure || !failure?.retryable) && (
               <p className="mb-2 px-2 text-xs text-txsec">
@@ -991,7 +993,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           </div>
-        </div>
+        </div>}
       </article>
     </section>
   );

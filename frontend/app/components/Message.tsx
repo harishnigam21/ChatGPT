@@ -297,11 +297,13 @@ export default memo(function Message({
   regeneratePrompt,
   regenerateAttachmentIds = [],
   highlighted = false,
+  readOnly = false,
 }: {
   msg: ChatMessage;
   regeneratePrompt?: string;
   regenerateAttachmentIds?: string[];
   highlighted?: boolean;
+  readOnly?: boolean;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -497,7 +499,7 @@ export default memo(function Message({
             text={copyText}
             label={assistant ? "Copy reply" : "Copy message"}
           />
-          {assistant && variantCount > 1 && msg.turnId && (
+          {!readOnly && assistant && variantCount > 1 && msg.turnId && (
             <span className="copy-action inline-flex shrink-0 items-center gap-0.5 text-xs text-txsec">
               <button
                 type="button"
@@ -532,7 +534,7 @@ export default memo(function Message({
               </button>
             </span>
           )}
-          {assistant && msg.requestId && regeneratePrompt && (
+          {!readOnly && assistant && msg.requestId && regeneratePrompt && (
             <span className="copy-action inline-flex shrink-0">
               <button
                 type="button"
@@ -544,9 +546,9 @@ export default memo(function Message({
               </button>
             </span>
           )}
-          {!assistant && (
+          {!assistant && <ShareButton text={copyText} />}
+          {!readOnly && !assistant && (
             <>
-              <ShareButton text={copyText} />
               <span className="copy-action inline-flex shrink-0">
                 <button
                   type="button"

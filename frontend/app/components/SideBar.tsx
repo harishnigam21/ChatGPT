@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, PenSquare, Settings2 } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 import LogoDark from "../assets/svg/LogoDark";
@@ -23,9 +23,11 @@ export default function SideBar({ children }: { children: ReactNode }) {
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const { userInfo, loginStatus } = useAppSelector((store) => store.user);
   const pathname = usePathname();
+  const message = useSearchParams().get("message");
+  const currentView = message ? pathname + "?message=" + message : pathname;
   const dispatch = useAppDispatch();
 
-  const mobileOpen = mobilePath === pathname;
+  const mobileOpen = mobilePath === currentView;
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -77,7 +79,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
     <aside className={`relative h-full w-0 shrink-0 ${desktopExpanded ? "min-[580px]:w-65" : "min-[580px]:w-12"}`}
       onKeyDown={(event) => { if (event.key === "Escape" && mobileOpen) closeDrawer(); }}>
       <button ref={mobileToggle} type="button" aria-controls="chat-sidebar" aria-expanded={mobileOpen}
-        aria-label={mobileOpen ? "Close sidebar" : "Open sidebar"} onClick={() => setMobilePath(mobileOpen ? null : pathname)}
+        aria-label={mobileOpen ? "Close sidebar" : "Open sidebar"} onClick={() => setMobilePath(mobileOpen ? null : currentView)}
         className={`fixed left-3 top-3 z-30 grid size-10 place-items-center rounded-xl border border-border bg-bgsec/90 text-txpri shadow-lg backdrop-blur min-[580px]:hidden ${mobileOpen ? "hidden" : ""}`}>
         <span className="size-6"><LogoDark /></span>
       </button>
@@ -96,7 +98,7 @@ export default function SideBar({ children }: { children: ReactNode }) {
           </button>
           <button type="button" aria-controls="chat-sidebar" aria-expanded={mobileOpen}
             aria-label={mobileOpen ? "Close sidebar" : "Open sidebar"}
-            onClick={() => setMobilePath(mobileOpen ? null : pathname)} className="rounded hover:bg-bgsec min-[580px]:hidden">
+            onClick={() => setMobilePath(mobileOpen ? null : currentView)} className="rounded hover:bg-bgsec min-[580px]:hidden">
             {mobileOpen ? <PanelLeftClose size={22} /> : <PanelLeftOpen size={22} />}
           </button>
         </div>

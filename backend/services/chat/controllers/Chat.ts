@@ -85,6 +85,42 @@ export const recentChatList = async (req: AuthRequest, res: Response) => {
   }
 };
 
+export const searchMessages = async (req: AuthRequest, res: Response) => {
+  const userId = req.user?._id;
+  if (!userId) return res.status(401).json({ message: "Authentication required" });
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const cursor = parseCursor(req.query.before);
+  if (query.length < 2 || query.length > 100 || (req.query.before !== undefined && !cursor)) {
+    return res.status(400).json({ message: "Invalid message search" });
+  }
+
+  try {
+    const chats = await Chat.find({ userId }).select("title").lean().maxTimeMS(3000);
+    const titles = new Map(chats.map(({ _id, title }) => [String(_id), title]));
+    const pattern = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rows = await Message.find({
+      chatId: { $in: chats.map(({ _id }) => _id) },
+      active: { $ne: false },
+      content: { $regex: pattern, $options: "i" },
+      ...(cursor && { $or: cursor }),
+    }).select("chatId content role createdAt").sort({ createdAt: -1, _id: -1 })
+      .limit(21).lean().maxTimeMS(3000);
+    const matcher = new RegExp(pattern, "i");
+    const matches = rows.slice(0, 20).map(({ _id, chatId, role, content }) => {
+      const index = Math.max(0, content.search(matcher));
+      const start = Math.max(0, index - 45);
+      const end = Math.min(content.length, index + query.length + 65);
+      return {
+        _id, chatId, role, title: titles.get(String(chatId)),
+        snippet: `${start ? "…" : ""}${content.slice(start, end)}${end < content.length ? "…" : ""}`,
+      };
+    });
+    return res.json({ data: { matches, nextCursor: rows.length > 20 ? encodeCursor(rows[19]) : null } });
+  } catch (error) {
+    return getServerError(res, error, "searchMessages");
+  }
+};
+
 export const renameChat = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
@@ -189,6 +225,30 @@ export const getChat = async (req: AuthRequest, res: Response) => {
     });
     if (!chatExist) {
       return res.status(404).json({ message: "Chat not found" });
+    }
+    const around = req.query.around;
+    if (around !== undefined) {
+      if (typeof around !== "string" || !mongoose.isObjectIdOrHexString(around)) {
+        return res.status(400).json({ message: "Invalid message ID" });
+      }
+      const visible = { chatId: chatExist._id, active: { $ne: false } };
+      const fields = "chatId role content images attachments sources createdAt";
+      const target = await Message.findOne({ ...visible, _id: around }).select(fields).lean();
+      if (!target) return res.status(404).json({ message: "Message not found" });
+      const [older, newer] = await Promise.all([
+        Message.find({ ...visible, $or: [
+          { createdAt: { $lt: target.createdAt } },
+          { createdAt: target.createdAt, _id: { $lt: target._id } },
+        ] }).select(fields).sort({ createdAt: -1, _id: -1 }).limit(8).lean(),
+        Message.find({ ...visible, $or: [
+          { createdAt: { $gt: target.createdAt } },
+          { createdAt: target.createdAt, _id: { $gt: target._id } },
+        ] }).select(fields).sort({ createdAt: 1, _id: 1 }).limit(8).lean(),
+      ]);
+      return res.json({ data: {
+        _id: chatExist._id, title: chatExist.title, pinned: chatExist.pinned,
+        messages: [...older.reverse(), target, ...newer],
+      } });
     }
     const cursor = parseCursor(req.query.before);
     if (req.query.before !== undefined && !cursor) return res.status(400).json({ message: "Invalid message cursor" });
