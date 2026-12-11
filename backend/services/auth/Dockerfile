@@ -1,5 +1,9 @@
+# Use the npm version that resolves the committed Firebase/MongoDB lockfile.
+FROM node:22-alpine AS base
+RUN npm install --global npm@12.2.2
+
 # ---------- Build stage ----------
-FROM node:22-alpine AS builder
+FROM base AS builder
 
 WORKDIR /app
 
@@ -13,7 +17,7 @@ RUN npm run build
 
 
 # ---------- Production stage ----------
-FROM node:22-alpine AS production
+FROM base AS production
 
 WORKDIR /app
 
