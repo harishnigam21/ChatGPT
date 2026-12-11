@@ -743,7 +743,7 @@ function ChatArea({ children }: { children: React.ReactNode }) {
           </div>
         )}
         {/* input area */}
-        {!viewingMessage && <div className="w-full flex justify-center backdrop-blur-xs z-50">
+        {!viewingMessage && <div className="w-full flex justify-center backdrop-blur-xs z-20">
           <div className="w-full max-w-200 shrink-0 px-4 sm:px-6">
             {retryIn > 0 && (!showFailure || !failure?.retryable) && (
               <p className="mb-2 px-2 text-xs text-txsec">
