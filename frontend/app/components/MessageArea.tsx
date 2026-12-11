@@ -424,7 +424,7 @@ export default function MessageArea({
           onPointerMove={moveNavigatorSwipe}
           onPointerUp={finishNavigatorSwipe}
           onPointerCancel={finishNavigatorSwipe}
-          className="absolute right-1 top-1/2 z-10 flex w-8 max-h-[75%] -translate-y-1/2 touch-none flex-col scrollbar-thin scrollbar-thumb-borderhl/60 backdrop-blur"
+          className="absolute right-0 p-1 top-1/2 z-10 flex w-8 max-h-[75%] -translate-y-1/2 touch-none flex-col scrollbar-thin scrollbar-thumb-borderhl/60 bg-bgpri rounded-xl"
         >
           {senderMessages.map((message) => {
             const label =
